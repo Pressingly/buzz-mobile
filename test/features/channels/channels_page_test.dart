@@ -1,4 +1,3 @@
-import 'package:buzz/shared/widgets/covered_route_keyboard_insets.dart';
 import 'package:buzz/features/home/catch_up_page.dart';
 import '../../helpers/widget_helpers.dart';
 
@@ -168,7 +167,7 @@ void main() {
     SharedPreferences? prefs,
   }) {
     final channelsPage = ChannelsPage(
-      threadsPageBuilder: ChannelThreadsPage.new,
+      unreadsPageBuilder: ChannelUnreadsPage.new,
       settingsPageBuilder: _buildSettingsPage,
       communityInvitePageBuilder: (_) =>
           const Scaffold(body: Text('Invite destination')),
@@ -4761,6 +4760,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('1'))).value,
+      'Unread',
+    );
     expect(
       tester.widget<Text>(find.text('general')).style?.fontWeight,
       FontWeight.w600,
