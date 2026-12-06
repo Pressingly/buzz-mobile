@@ -119,9 +119,8 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
         ref.read(relaySessionProvider).status == SessionStatus.connected,
   );
   bool _hasListeners = true;
+  // The first load's open, also for a refusal that comes via a thread.
   ChannelOpenTimer? _openTimer;
-  // The first load's untimed refusal, for a refusal that comes via a thread.
-  ChannelOpenTimer? _openRefusal;
   Timer? _liveDetachTimer;
   bool _liveDetached = false;
   late final _summaryRefreshes = ThreadSummaryRefreshQueue(
@@ -247,7 +246,6 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
     ref.onCancel(() {
       _hasListeners = false;
       _openTimer = null;
-      _openRefusal = null;
       _deletionOwnerQueue.pause();
       _summaryRefreshes.pause();
       _liveDetachTimer?.cancel();
@@ -330,9 +328,11 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
     final ticket = cacheScope == null
         ? null
         : cache.capture(cacheScope, (channelId: channelId, rootId: ''));
-    ChannelOpenTimer? openTimer;
-    final refusal = ChannelOpenTimer.refusal(ref, loaded: _hasLoadedHistory);
-    _openRefusal = refusal;
+    // Started before the live subscription, whose wait is part of the open.
+    final openTimer = _hasLoadedHistory
+        ? null
+        : ChannelOpenTimer.resume(_openTimer, ref);
+    _openTimer = openTimer;
     try {
       final session = ref.read(relaySessionProvider.notifier);
 
@@ -367,7 +367,7 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
               StackTrace.current,
               cache,
               cacheScope,
-              openTimer ?? _openTimer?.running ?? refusal,
+              openTimer,
             );
           },
         );
@@ -383,10 +383,8 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
         );
       }
 
-      openTimer = _hasLoadedHistory
-          ? null
-          : ChannelOpenTimer.resume(_openTimer, ref);
-      // Shared only while the chat is open: a return later is a new open.
+      // Shared again for a member who left and came back during the
+      // subscription wait, since leaving cleared it.
       if (_hasListeners) _openTimer = openTimer;
       final historyVersion = ++_threadQuerySerial;
       final (history, wireEvents) = await _fetchNewestHistory(
@@ -425,7 +423,6 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
       // An open the member left before it finished still took this long.
       openTimer?.finish();
       _openTimer = null;
-      _openRefusal = null;
       if (ticket != null && _hasListeners) {
         unawaited(
           saveMessagePage(
@@ -442,12 +439,11 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
     } catch (e, st) {
       if (!_isCurrentInit(initVersion)) return;
       if (isRelayChannelAccessDenied(e)) {
-        _denyAccess(e, st, cache, cacheScope, openTimer ?? refusal);
+        _denyAccess(e, st, cache, cacheScope, openTimer);
         return;
       }
       openTimer?.finish(error: e);
       _openTimer = null;
-      _openRefusal = null;
       if (_accessDenial != null) return;
       _historyRefreshFailed = true;
       final fallbackMessages = state.value ?? _lastKnownMessages;
@@ -479,7 +475,7 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
     stackTrace,
     ref.read(savedMessageStoreProvider),
     ref.read(savedMessageScopeProvider),
-    _openTimer?.running ?? _openRefusal,
+    _openTimer,
   );
 
   void _denyAccess(
@@ -491,7 +487,6 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
   ]) {
     _detachLive();
     _openTimer = null;
-    _openRefusal = null;
     openTimer?.finish(error: error);
     _lastKnownMessages = null;
     _hasLoadedHistory = false;
