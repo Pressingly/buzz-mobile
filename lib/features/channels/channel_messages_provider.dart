@@ -87,6 +87,10 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
   /// Whether a page loaded while a notice read ran, so the read runs again.
   bool _noticeFillAgain = false;
   final Set<String> _liveSummaryRootsDuringInitialWindowQuery = {};
+
+  /// Live events the initial window query's snapshot can miss, merged as live
+  /// events once its page is installed.
+  final List<NostrEvent> _liveEventsDuringInitialWindowQuery = [];
   final Map<String, NostrEvent> _deepLinkEvents = {};
   final Map<String, int> _deepLinkHolds = {}; // Pages holding each target.
   final Map<String, Future<void>> _deepLinkReads = {}; // One read per target.
@@ -279,6 +283,7 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
       _initInFlight = false;
       _initialWindowQueryInFlight = false;
       _liveSummaryRootsDuringInitialWindowQuery.clear();
+      _liveEventsDuringInitialWindowQuery.clear();
       _clearPendingLiveEvents();
       return _accessDenial ?? AsyncData(_lastKnownMessages ?? const []);
     }
@@ -306,6 +311,7 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
     _usingChannelWindow = false;
     _initialWindowQueryInFlight = false;
     _liveSummaryRootsDuringInitialWindowQuery.clear();
+    _liveEventsDuringInitialWindowQuery.clear();
     _init();
     if (_accessDenial case final denial?) return denial;
     if (_lastKnownMessages case final cached? when cached.isNotEmpty) {
@@ -538,15 +544,45 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
       );
       _reconnectSummaries = const {};
       _liveSummaryRootsDuringInitialWindowQuery.clear();
+      bool isTimelineRow(NostrEvent event) =>
+          EventKind.channelTimelineContentKinds.contains(event.kind);
+      final buffered = [
+        for (final event in _liveEventsDuringInitialWindowQuery)
+          if (isTimelineRow(event) ||
+              EventKind.channelAuxEventKinds.contains(event.kind))
+            event,
+      ];
+      _liveEventsDuringInitialWindowQuery.clear();
+      final knownIds = {for (final event in _windowStore.liveOverlay) event.id};
+      // The page's snapshot predates these replies, so they are no evidence
+      // against its counts. Their live summaries reconcile them instead.
+      final liveReplyIds = {
+        for (final event in buffered)
+          if (!knownIds.contains(event.id)) event.id,
+      };
+      // One merge: a burst during a slow query must not sort once per event.
+      _updateWindowStore(
+        (store) => mergeLiveChannelWindowEvents(
+          store,
+          buffered,
+          isTimelineRow: isTimelineRow,
+          retainOutsideWindow: (event) =>
+              event.threadReference.parentId != null &&
+              _retainedDeepLinkEventIds.contains(event.threadReference.rootId),
+        ),
+      );
       _pruneOffWindowReplies();
       _usingChannelWindow = true;
-      _reconcilePageSummaries(page, pageVersion);
+      _reconcilePageSummaries(page, pageVersion, liveReplyIds: liveReplyIds);
+      // After the page's counts, so the floors of evicted threads survive.
+      _trimReplyOverlay();
       _reachedOldest = !channelWindowHasMore(_windowStore);
       return (_windowEvents(), wireEvents);
     } catch (error) {
       if (!_isCurrentInit(initVersion)) rethrow;
       _initialWindowQueryInFlight = false;
       _liveSummaryRootsDuringInitialWindowQuery.clear();
+      _liveEventsDuringInitialWindowQuery.clear();
       // Legacy history would re-run the timed-out work another way.
       // An access refusal must reach the outer cache-clearing handler. A
       // second transport cannot turn that refusal into a transient failure.
@@ -837,22 +873,35 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
     bool keepReply(NostrEvent event) =>
         event.threadReference.parentId == null ||
         roots.contains(event.threadReference.rootId);
+    bool isDeletion(NostrEvent event) =>
+        event.kind == EventKind.deletion ||
+        event.kind == EventKind.nip29DeleteEvent;
+    bool targetsAny(NostrEvent event, Set<String> ids) => event.tags.any(
+      (tag) => tag.length > 1 && tag[0] == 'e' && ids.contains(tag[1]),
+    );
     _updateWindowStore((store) {
       final overlay = store.liveOverlay.where(keepReply).toList();
       final retainedIds = {...roots, ...overlay.map((event) => event.id)};
+      final aux = store.liveAux
+          .where(
+            (event) => !isDeletion(event) && targetsAny(event, retainedIds),
+          )
+          .toSet();
+      // A deletion can target a kept reaction rather than a row.
+      retainedIds.addAll([
+        ...aux.map((event) => event.id),
+        for (final page in store.pages) ...page.aux.map((event) => event.id),
+      ]);
       return ChannelWindowStore(
         pages: store.pages,
         liveOverlay: overlay,
-        liveAux: store.liveAux
-            .where(
-              (event) => event.tags.any(
-                (tag) =>
-                    tag.length > 1 &&
-                    tag[0] == 'e' &&
-                    retainedIds.contains(tag[1]),
-              ),
-            )
-            .toList(),
+        liveAux: [
+          for (final event in store.liveAux)
+            if (isDeletion(event)
+                ? targetsAny(event, retainedIds)
+                : aux.contains(event))
+              event,
+        ],
         liveThreadSummaries: store.liveThreadSummaries,
       );
     });
@@ -894,6 +943,10 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
         liveAux: store.liveAux,
         liveThreadSummaries: store.liveThreadSummaries,
       ),
+    );
+    // The initial window install must not bring back what this scan removed.
+    _liveEventsDuringInitialWindowQuery.removeWhere(
+      (event) => missing.contains(event.id),
     );
     final retainedIds = cachedThreadReplyIds(rootId);
     final later = _cachedThreadEvents
@@ -1089,6 +1142,7 @@ class ChannelMessagesNotifier extends Notifier<AsyncValue<List<NostrEvent>>>
     _initInFlight = false;
     _initialWindowQueryInFlight = false;
     _liveSummaryRootsDuringInitialWindowQuery.clear();
+    _liveEventsDuringInitialWindowQuery.clear();
     _clearPendingLiveEvents();
     _clearSubscription();
   }

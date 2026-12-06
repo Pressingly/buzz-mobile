@@ -996,6 +996,523 @@ void main() {
   );
 
   test(
+    'keeps live events the initial window snapshot missed after it installs',
+    () async {
+      final window = Completer<List<NostrEvent>>();
+      final relaySession = _RecordingRelaySessionNotifier(
+        queryResults: [window.future],
+      );
+      final container = _buildContainer(relaySession);
+      addTearDown(container.dispose);
+
+      container.read(channelMessagesProvider(_channelId));
+      await relaySession.subscribed;
+      await _pumpEventQueue();
+      expect(relaySession.queryFilters, hasLength(1));
+
+      // The relay has already taken the query's snapshot.
+      relaySession.emit(_event(id: 'during-query', createdAt: 20));
+      relaySession.emit(
+        NostrEvent(
+          id: 'reaction-during-query',
+          pubkey: 'bob',
+          createdAt: 20,
+          kind: EventKind.reaction,
+          // Shaped like ChannelManagementActions.addReaction: no `h` tag.
+          tags: const [
+            ['e', threadIdRoot],
+            ['p', 'alice'],
+          ],
+          content: '🔥',
+          sig: 'sig',
+        ),
+      );
+      relaySession.emit(
+        _event(
+          id: 'reply-during-query',
+          createdAt: 21,
+          extraTags: const [
+            ['e', threadIdRoot, '', 'root'],
+            ['e', threadIdRoot, '', 'reply'],
+          ],
+        ),
+      );
+      relaySession.emit(
+        NostrEvent(
+          id: 'deletion-during-query',
+          pubkey: 'alice',
+          createdAt: 22,
+          kind: EventKind.deletion,
+          tags: const [
+            ['h', _channelId],
+            ['e', 'doomed'],
+          ],
+          content: '',
+          sig: 'sig',
+        ),
+      );
+      await _pumpEventQueue();
+      window.complete([
+        _event(id: threadIdRoot, createdAt: 10),
+        _event(id: 'doomed', createdAt: 5),
+        _bounds(),
+      ]);
+      await _pumpEventQueue();
+
+      relaySession.emit(_event(id: 'after-query', createdAt: 30));
+      await _pumpEventQueue();
+
+      final messages = container
+          .read(channelMessagesProvider(_channelId))
+          .requireValue;
+      expect(messages.map((event) => event.id), [
+        'doomed',
+        threadIdRoot,
+        'reaction-during-query',
+        'during-query',
+        'reply-during-query',
+        'deletion-during-query',
+        'after-query',
+      ]);
+      final timeline = formatTimeline(messages);
+      expect(timeline.map((message) => message.id), [
+        threadIdRoot,
+        'during-query',
+        'reply-during-query',
+        'after-query',
+      ], reason: 'the deletion still removes its row');
+      expect(
+        timeline
+            .singleWhere((message) => message.id == threadIdRoot)
+            .reactions
+            .map((reaction) => reaction.emoji),
+        ['🔥'],
+      );
+      expect(
+        timeline
+            .singleWhere((message) => message.id == 'reply-during-query')
+            .parentId,
+        threadIdRoot,
+      );
+    },
+  );
+
+  test(
+    'keeps a reaction removed during the initial window query removed',
+    () async {
+      final window = Completer<List<NostrEvent>>();
+      final relay = _RecordingRelaySessionNotifier(
+        queryResults: [window.future],
+      );
+      final container = _buildContainer(relay);
+      addTearDown(container.dispose);
+      final provider = channelMessagesProvider(_channelId);
+      container.read(provider);
+      await relay.subscribed;
+      await _pumpEventQueue();
+
+      // Shaped like ChannelManagementActions.addReaction / removeReaction.
+      relay.emit(
+        NostrEvent(
+          id: 'reaction',
+          pubkey: 'bob',
+          createdAt: 20,
+          kind: EventKind.reaction,
+          tags: const [
+            ['e', threadIdRoot],
+            ['p', 'alice'],
+          ],
+          content: '🔥',
+          sig: 'sig',
+        ),
+      );
+      relay.emit(
+        NostrEvent(
+          id: 'unreact',
+          pubkey: 'bob',
+          createdAt: 21,
+          kind: EventKind.deletion,
+          tags: const [
+            ['e', 'reaction'],
+          ],
+          content: '',
+          sig: 'sig',
+        ),
+      );
+      await _pumpEventQueue();
+      window.complete([_event(id: threadIdRoot, createdAt: 10), _bounds()]);
+      await _pumpEventQueue();
+
+      relay.emit(_event(id: 'after-query', createdAt: 30));
+      await _pumpEventQueue();
+
+      final timeline = formatTimeline(container.read(provider).requireValue);
+      expect(
+        timeline.singleWhere((message) => message.id == threadIdRoot).reactions,
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'holds live rows from the initial window query to its page cursor',
+    () async {
+      final window = Completer<List<NostrEvent>>();
+      final relay = _RecordingRelaySessionNotifier(
+        queryResults: [window.future],
+      );
+      final container = _buildContainer(relay);
+      addTearDown(container.dispose);
+      final provider = channelMessagesProvider(_channelId);
+      container.read(provider);
+      await relay.subscribed;
+      await _pumpEventQueue();
+
+      final ts = relay.liveFilters.single.since!;
+      final page = [
+        for (var i = 0; i < 50; i++)
+          _event(id: _paddedId(i.toRadixString(16)), createdAt: ts),
+      ];
+      final earlyBelowCursor = _paddedId('100');
+      final lateBelowCursor = _paddedId('101');
+      relay.emit(_event(id: earlyBelowCursor, createdAt: ts));
+      await _pumpEventQueue();
+      window.complete([
+        ...page,
+        _bounds(hasMore: true, cursorCreatedAt: ts, cursorId: page.last.id),
+      ]);
+      await _pumpEventQueue();
+      relay.emit(_event(id: lateBelowCursor, createdAt: ts));
+      relay.emit(_event(id: 'head', createdAt: ts + 1));
+      await _pumpEventQueue();
+
+      final ids = container.read(provider).requireValue.map((e) => e.id);
+      expect(ids, contains('head'));
+      expect(ids, isNot(contains(lateBelowCursor)));
+      expect(
+        ids,
+        isNot(contains(earlyBelowCursor)),
+        reason: 'the older page holds it, as it does a later one',
+      );
+    },
+  );
+
+  test(
+    'drops a local send rolled back during the initial window query',
+    () async {
+      final window = Completer<List<NostrEvent>>();
+      final relay = _RecordingRelaySessionNotifier(
+        queryResults: [window.future],
+      );
+      final container = _buildContainer(relay);
+      addTearDown(container.dispose);
+      final provider = channelMessagesProvider(_channelId);
+      container.read(provider);
+      await relay.subscribed;
+      await _pumpEventQueue();
+
+      final notifier = container.read(provider.notifier);
+      notifier.addLocalMessage(_event(id: 'rejected', createdAt: 20));
+      notifier.removeLocalMessage('rejected');
+      window.complete([_event(id: 'history', createdAt: 10), _bounds()]);
+      await _pumpEventQueue();
+
+      expect(container.read(provider).requireValue.map((e) => e.id), [
+        'history',
+      ]);
+    },
+  );
+
+  for (final count in [256, 257]) {
+    test('caps $count replies from the initial window query per root '
+        'and recounts the thread', () async {
+      final window = Completer<List<NostrEvent>>();
+      final relay = _RecordingRelaySessionNotifier(
+        queryResults: [window.future],
+      );
+      final container = _buildContainer(relay);
+      addTearDown(container.dispose);
+      final provider = channelMessagesProvider(_channelId);
+      final projection = channelTimelineProjectionProvider((
+        channelId: _channelId,
+        personal: false,
+        allowPreview: false,
+      ));
+      container.listen(projection, (_, _) {});
+      await relay.subscribed;
+      await _pumpEventQueue();
+
+      final ts = relay.liveFilters.single.since!;
+      for (var i = 0; i < count; i++) {
+        relay.emit(
+          _event(
+            id: 'reply-$i',
+            createdAt: ts,
+            extraTags: const [
+              ['e', threadIdRoot, '', 'root'],
+              ['e', threadIdRoot, '', 'reply'],
+            ],
+          ),
+        );
+      }
+      await _pumpEventQueue();
+      window.complete([_event(id: threadIdRoot, createdAt: ts - 1), _bounds()]);
+      await _pumpEventQueue();
+
+      final replies = container
+          .read(provider)
+          .requireValue
+          .where((event) => event.id.startsWith('reply-'));
+      expect(replies, hasLength(256));
+      final timeline = container.read(projection);
+      final summary = buildMainTimelineEntries(
+        formatTimeline(timeline.messages.value!),
+        relaySummaries: timeline.summaries,
+      ).singleWhere((entry) => entry.message.id == threadIdRoot).summary!;
+      // Every reply seen counts toward the floor, evicted ones too.
+      expect(summary.replyCount, count);
+      expect(summary.isLowerBound, isTrue);
+
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await _pumpEventQueue();
+      expect(
+        relay.queryFilters.where(
+          (filter) => filter.extensions.containsKey('depth_limit'),
+        ),
+        hasLength(1),
+      );
+    });
+  }
+
+  test(
+    "a complete thread read's removal survives the initial window install",
+    () async {
+      final window = Completer<List<NostrEvent>>();
+      final relay = _RecordingRelaySessionNotifier(
+        queryResults: [window.future, <NostrEvent>[]],
+      );
+      final container = _buildContainer(relay);
+      addTearDown(container.dispose);
+      final provider = channelMessagesProvider(_channelId);
+      container.listen(provider, (_, _) {});
+      await relay.subscribed;
+      await _pumpEventQueue();
+
+      final ts = relay.liveFilters.single.since!;
+      final root = _event(id: threadIdRoot, createdAt: ts);
+      final reply = _event(
+        id: threadIdReplyZero,
+        createdAt: ts + 1,
+        extraTags: const [
+          ['e', threadIdRoot, '', 'root'],
+          ['e', threadIdRoot, '', 'reply'],
+          ['broadcast', '1'],
+        ],
+      );
+      relay.emit(root);
+      relay.emit(reply);
+      await _pumpEventQueue();
+      final channel = container.read(provider.notifier);
+      expect(channel.cachedThreadReplyIds(threadIdRoot), {reply.id});
+
+      // A complete thread read finds no replies: the broadcast reply is gone.
+      const args = ThreadRepliesArgs(
+        channelId: _channelId,
+        rootId: threadIdRoot,
+      );
+      container.listen(threadRepliesProvider(args), (_, _) {});
+      expect(await container.read(threadRepliesProvider(args).future), isEmpty);
+      expect(channel.cachedThreadReplyIds(threadIdRoot), isEmpty);
+
+      window.complete([root, _bounds()]);
+      await _pumpEventQueue();
+      relay.emit(_event(id: 'after-install', createdAt: ts + 2));
+      await _pumpEventQueue();
+
+      final messages = container.read(provider).requireValue;
+      expect(messages.map((event) => event.id), isNot(contains(reply.id)));
+      expect(
+        buildMainTimelineEntries(
+          formatTimeline(messages),
+        ).map((entry) => entry.message.id),
+        isNot(contains(reply.id)),
+      );
+    },
+  );
+
+  group('replies from the initial window query and page summaries', () {
+    NostrEvent reply(String label, int createdAt) => _event(
+      id: indexedThreadId(label),
+      createdAt: createdAt,
+      extraTags: const [
+        ['e', threadIdRoot, '', 'root'],
+        ['e', threadIdRoot, '', 'reply'],
+      ],
+    );
+
+    int recounts(_RecordingRelaySessionNotifier relay) => relay.queryFilters
+        .where((filter) => filter.extensions.containsKey('depth_limit'))
+        .length;
+
+    String rootLabel(ProviderContainer container) {
+      final timeline = container.read(
+        channelTimelineProjectionProvider((
+          channelId: _channelId,
+          personal: false,
+          allowPreview: false,
+        )),
+      );
+      final summary = buildMainTimelineEntries(
+        formatTimeline(timeline.messages.value!),
+        relaySummaries: timeline.summaries,
+      ).singleWhere((entry) => entry.message.id == threadIdRoot).summary;
+      if (summary == null) return 'none';
+      return '${summary.replyCount}${summary.isLowerBound ? '+' : ''}';
+    }
+
+    test("don't make the page's older count look short", () async {
+      final window = Completer<List<NostrEvent>>();
+      final relay = _RecordingRelaySessionNotifier(
+        queryResults: [window.future],
+      );
+      final container = _buildContainer(relay);
+      addTearDown(container.dispose);
+      container.listen(
+        channelTimelineProjectionProvider((
+          channelId: _channelId,
+          personal: false,
+          allowPreview: false,
+        )),
+        (_, _) {},
+      );
+      await relay.subscribed;
+      await _pumpEventQueue();
+
+      // The page's snapshot counted one reply; two more land meanwhile.
+      relay.emit(reply('during-a', 40));
+      relay.emit(reply('during-b', 41));
+      await _pumpEventQueue();
+      window.complete([
+        _event(id: threadIdRoot, createdAt: 10),
+        _summary(rootId: threadIdRoot, replyCount: 1, createdAt: 13),
+        _bounds(),
+      ]);
+      await _pumpEventQueue();
+
+      // The relay's live summary for a busy root can trail the install.
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await _pumpEventQueue();
+      expect(recounts(relay), 0);
+
+      relay.emit(_summary(rootId: threadIdRoot, replyCount: 3, createdAt: 42));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await _pumpEventQueue();
+      expect(rootLabel(container), '3');
+      expect(recounts(relay), 0);
+    });
+
+    test('a reconnect with a full reply cache and no new replies needs no '
+        'thread recount', () async {
+      final replies = [for (var i = 0; i < 256; i++) reply('full-$i', 11)];
+      List<NostrEvent> page() => [
+        _event(id: threadIdRoot, createdAt: 10),
+        _summary(rootId: threadIdRoot, replyCount: 256, createdAt: 13),
+        _bounds(),
+      ];
+      final relay = _RecordingRelaySessionNotifier(queryResults: [page()]);
+      final container = _buildContainer(relay);
+      addTearDown(container.dispose);
+      container.listen(
+        channelTimelineProjectionProvider((
+          channelId: _channelId,
+          personal: false,
+          allowPreview: false,
+        )),
+        (_, _) {},
+      );
+      await relay.subscribed;
+      await _pumpEventQueue();
+      replies.forEach(relay.emit);
+      // The relay's count settles the cap recount before the reconnect.
+      relay.emit(
+        _summary(rootId: threadIdRoot, replyCount: 256, createdAt: 14),
+      );
+      await _pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await _pumpEventQueue();
+      expect(rootLabel(container), '256');
+      expect(recounts(relay), 0);
+
+      final window = Completer<List<NostrEvent>>();
+      relay._queryResults
+        ..clear()
+        ..add(window.future);
+      relay.setConnected(false);
+      await _pumpEventQueue();
+      relay.setConnected(true);
+      await _pumpEventQueue();
+      final before = recounts(relay);
+      window.complete(page());
+      await _pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await _pumpEventQueue();
+      expect(rootLabel(container), '256');
+      expect(recounts(relay) - before, 0);
+    });
+
+    test('a reply during a reconnect query needs no thread recount', () async {
+      final a = reply('known-a', 11);
+      final b = reply('known-b', 12);
+      final c = reply('during-c', 40);
+      List<NostrEvent> page() => [
+        _event(id: threadIdRoot, createdAt: 10),
+        _summary(rootId: threadIdRoot, replyCount: 2, createdAt: 13),
+        _bounds(),
+      ];
+      final relay = _RecordingRelaySessionNotifier(queryResults: [page()]);
+      final container = _buildContainer(relay);
+      addTearDown(container.dispose);
+      container.listen(
+        channelTimelineProjectionProvider((
+          channelId: _channelId,
+          personal: false,
+          allowPreview: false,
+        )),
+        (_, _) {},
+      );
+      await relay.subscribed;
+      await _pumpEventQueue();
+      relay.emit(a);
+      relay.emit(b);
+      await _pumpEventQueue();
+      expect(rootLabel(container), '2');
+
+      final window = Completer<List<NostrEvent>>();
+      relay._queryResults
+        ..clear()
+        ..add(window.future);
+      relay.setConnected(false);
+      await _pumpEventQueue();
+      relay.setConnected(true);
+      await _pumpEventQueue();
+      final before = recounts(relay);
+
+      relay.emit(c);
+      await _pumpEventQueue();
+      window.complete(page());
+      await _pumpEventQueue();
+      expect(rootLabel(container), '3');
+
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      relay.emit(_summary(rootId: threadIdRoot, replyCount: 3, createdAt: 41));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await _pumpEventQueue();
+      expect(rootLabel(container), '3');
+      expect(recounts(relay) - before, 0);
+    });
+  });
+
+  test(
     'websocket fallback uses desktop channel order for equal-second history',
     () async {
       final relaySession = _RecordingRelaySessionNotifier();

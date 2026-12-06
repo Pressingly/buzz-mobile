@@ -185,6 +185,13 @@ extension _ChannelLiveDelivery on ChannelMessagesNotifier {
             }
           }
         } else {
+          // The initial window query's snapshot can miss this event. Keep it
+          // to merge once that page is installed, under the window's rules.
+          // A local send is already in the store, and a rollback removes it
+          // from there.
+          if (_initialWindowQueryInFlight && authoritative) {
+            _liveEventsDuringInitialWindowQuery.add(event);
+          }
           if (legacyEvents == null) {
             legacyEvents = List<NostrEvent>.of(
               _historyState.value ?? _lastKnownMessages ?? const <NostrEvent>[],
