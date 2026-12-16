@@ -387,12 +387,16 @@ tracked files. With none of these set, builds keep the Buzz identity.
   `CODE_SIGN_IDENTITY`) in the gitignored `ios/Flutter/AppOverrides.xcconfig`.
   Debug and Release both include it last. Every target derives from
   `BUNDLE_IDENTIFIER`: the extensions append `.NotificationService`,
-  `.ShareExtension` and `.Widgets`, the App Group is
-  `group.$(BUNDLE_IDENTIFIER)` and the keychain group is
-  `$(BUNDLE_IDENTIFIER)`, so provision those identifiers under your team.
+  `.ShareExtension` and `.Widgets`, the App Group defaults to
+  `group.$(BUNDLE_IDENTIFIER)` and the keychain group to
+  `$(BUNDLE_IDENTIFIER)` (override them with `BUZZ_APP_GROUP_IDENTIFIER` and
+  `BUZZ_KEYCHAIN_ACCESS_GROUP` in the same file), so provision those
+  identifiers under your team.
 - **Android**: set `BUZZ_ANDROID_APPLICATION_ID` and `BUZZ_ANDROID_APP_NAME`
-  in the build environment. Worktree debug builds still append their suffix
-  to the application ID and keep their `Buzz (<branch>)` label.
+  in the build environment. The name is 1–40 characters of letters, digits,
+  spaces and `._()-`, starting with a letter or digit; the build fails
+  otherwise. Worktree debug builds still append their suffix to the
+  application ID and keep their `Buzz (<branch>)` label.
 - **Sign-in callback**: pass
   `--dart-define=BUZZ_AUTH_CALLBACK_SCHEME=<scheme>` to every `flutter build`
   or `flutter run`, on both platforms. The scheme must be lowercase
