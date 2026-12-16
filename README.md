@@ -377,6 +377,52 @@ When writing tests, favor a few journey tests that drive real user flows over
 many small logic tests. See
 [Testing Conventions](AGENTS.md#testing-conventions).
 
+## Distributor app identity
+
+A distributor can ship its own build under its own identity without changing
+tracked files. With none of these set, builds keep the Buzz identity.
+
+- **iOS**: set `BUNDLE_IDENTIFIER`, `APP_DISPLAY_NAME` and
+  `BUZZ_DEVELOPMENT_TEAM` (and, if needed, `CODE_SIGN_STYLE` and
+  `CODE_SIGN_IDENTITY`) in the gitignored `ios/Flutter/AppOverrides.xcconfig`.
+  Debug and Release both include it last. Every target derives from
+  `BUNDLE_IDENTIFIER`: the extensions append `.NotificationService`,
+  `.ShareExtension` and `.Widgets`, the App Group is
+  `group.$(BUNDLE_IDENTIFIER)` and the keychain group is
+  `$(BUNDLE_IDENTIFIER)`, so provision those identifiers under your team.
+- **Android**: set `BUZZ_ANDROID_APPLICATION_ID` and `BUZZ_ANDROID_APP_NAME`
+  in the build environment. Worktree debug builds still append their suffix
+  to the application ID and keep their `Buzz (<branch>)` label.
+- **Sign-in callback**: pass
+  `--dart-define=BUZZ_AUTH_CALLBACK_SCHEME=<scheme>` to every `flutter build`
+  or `flutter run`, on both platforms. The scheme must be lowercase
+  (`[a-z][a-z0-9+.-]*`), and your sign-in server must accept
+  `<scheme>:/auth/callback` as the `returnTo` address. Android builds fail on
+  an invalid value; on iOS sign-in reports itself unavailable.
+  `just mobile-dev` and `just mobile-build-android` forward only
+  `BUZZ_PUSH_GATEWAY_URL`, so pass this define to `flutter` directly.
+
+Set the callback scheme whenever you change the application ID. Otherwise
+your app registers the same sign-in scheme as Buzz, and on a device with both
+apps installed a sign-in callback can open the wrong app. The `buzz://`
+deep-link scheme stays shared with Buzz, and some text the user sees still says
+Buzz: the iOS bundle name (`CFBundleName`) and permission prompts in
+`ios/Runner/Info.plist`.
+
+```xcconfig
+// ios/Flutter/AppOverrides.xcconfig
+BUNDLE_IDENTIFIER = com.example.chat
+APP_DISPLAY_NAME = Example Chat
+BUZZ_DEVELOPMENT_TEAM = ABCDE12345
+```
+
+```bash
+BUZZ_ANDROID_APPLICATION_ID=com.example.chat \
+BUZZ_ANDROID_APP_NAME="Example Chat" \
+flutter build appbundle --dart-define=BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat
+flutter build ipa --dart-define=BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat
+```
+
 ## Android release signing
 
 Android release builds fail unless all upload-key inputs are supplied through the
