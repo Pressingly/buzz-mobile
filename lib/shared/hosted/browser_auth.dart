@@ -38,7 +38,7 @@ class BrowserAuth {
     DateTime Function()? now,
     Uri? origin,
   }) : _storage = storage ?? accountSecureStorage,
-       _openBrowser = openBrowser ?? _openPlatformBrowser,
+       _openBrowser = openBrowser ?? openPlatformBrowser,
        _now = now ?? DateTime.now,
        origin = origin ?? HostedEnvironment.origin {
     _owners.add(this);
@@ -335,10 +335,17 @@ class BrowserAuth {
     await _failures.close();
   }
 
-  static Future<String?> _openPlatformBrowser(Uri uri) async {
+  /// Opens the native sign-in browser. [scheme] is the compiled
+  /// [callbackScheme] in production; tests pass others to cover a
+  /// misconfigured build.
+  @visibleForTesting
+  static Future<String?> openPlatformBrowser(
+    Uri uri, {
+    String scheme = callbackScheme,
+  }) async {
     // A misconfigured build fails closed instead of sending an unusable
     // returnTo to the sign-in server.
-    if (!isValidCallbackScheme(callbackScheme)) {
+    if (!isValidCallbackScheme(scheme)) {
       debugPrint('BUZZ_AUTH_CALLBACK_SCHEME is not a valid URI scheme');
       throw BrowserAuthFailure.unavailable;
     }
@@ -346,7 +353,7 @@ class BrowserAuth {
         defaultTargetPlatform == TargetPlatform.android) {
       return _channel.invokeMethod<String>('start', {
         'url': uri.toString(),
-        'callbackScheme': callbackScheme,
+        'callbackScheme': scheme,
         if (kDebugMode &&
             const bool.fromEnvironment('BUZZ_DEBUG_PRIVATE_LOGIN'))
           'ephemeral': 'true',
