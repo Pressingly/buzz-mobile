@@ -23,14 +23,28 @@ val uploadSigningValues =
 val missingUploadSigningValues = uploadSigningValues.filterValues { it.isNullOrBlank() }.keys
 val hasUploadSigning = missingUploadSigningValues.isEmpty()
 val dartDefines = providers.gradleProperty("dart-defines").orNull.orEmpty()
-val pushGatewayDefinePrefix = "BUZZ_PUSH_GATEWAY_URL="
-val pushGatewayOrigins =
+val decodedDartDefines =
     dartDefines.split(',').mapNotNull { encoded ->
-        val define = runCatching { String(Base64.getDecoder().decode(encoded)) }.getOrNull()
-        define
-            ?.takeIf { it.startsWith(pushGatewayDefinePrefix) }
-            ?.removePrefix(pushGatewayDefinePrefix)
+        runCatching { String(Base64.getDecoder().decode(encoded)) }.getOrNull()
     }
+fun dartDefineValues(name: String): List<String> =
+    decodedDartDefines.filter { it.startsWith("$name=") }.map { it.removePrefix("$name=") }
+val pushGatewayOrigins = dartDefineValues("BUZZ_PUSH_GATEWAY_URL")
+
+// Sign-in callback scheme: the same Dart define BrowserAuth.callbackScheme
+// reads, registered here as the manifest's buzzAuthCallbackScheme placeholder
+// for the auth intent filter.
+val authCallbackSchemes = dartDefineValues("BUZZ_AUTH_CALLBACK_SCHEME")
+if (authCallbackSchemes.size > 1) {
+    throw GradleException("BUZZ_AUTH_CALLBACK_SCHEME must be supplied at most once.")
+}
+val authCallbackScheme = authCallbackSchemes.singleOrNull() ?: "xyz.block.buzz.mobile"
+if (!authCallbackScheme.matches(Regex("""[a-z][a-z0-9+.\-]*"""))) {
+    throw GradleException(
+        "BUZZ_AUTH_CALLBACK_SCHEME must be a lowercase URI scheme ([a-z][a-z0-9+.-]*), got: " +
+            authCallbackScheme,
+    )
+}
 fun isValidPushGatewayOrigin(value: String, requireHttps: Boolean): Boolean {
     val uri = runCatching { URI(value) }.getOrNull() ?: return false
     val scheme = uri.scheme?.lowercase()
@@ -179,6 +193,7 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["buzzAuthCallbackScheme"] = authCallbackScheme
         resValue("string", "app_name", "Buzz")
         // Firebase reads its options from these resources when no
         // google-services file is processed.
