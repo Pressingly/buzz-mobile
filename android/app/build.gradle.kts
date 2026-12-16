@@ -170,6 +170,30 @@ if (externalReleaseSigning && uploadSigningValues.values.any { !it.isNullOrBlank
     )
 }
 
+// Distributor identity, set in the build environment like the signing and
+// Firebase values above. Unset or blank keeps this repository's identity.
+// Debug builds still append their worktree or AppOverrides applicationIdSuffix,
+// and keep their own debug launcher name when one is set.
+val buzzApplicationId =
+    providers.environmentVariable("BUZZ_ANDROID_APPLICATION_ID").orNull
+        ?.takeIf { it.isNotBlank() }
+        ?: "xyz.block.buzz.mobile"
+if (!buzzApplicationId.matches(Regex("""[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+"""))) {
+    throw GradleException(
+        "BUZZ_ANDROID_APPLICATION_ID must be a valid Android application ID " +
+            "(for example com.example.app), got: " + buzzApplicationId,
+    )
+}
+val buzzAppName =
+    providers.environmentVariable("BUZZ_ANDROID_APP_NAME").orNull
+        ?.takeIf { it.isNotBlank() }
+        ?: "Buzz"
+if (!buzzAppName.matches(Regex("""[A-Za-z0-9][A-Za-z0-9 ._()\-]{0,39}"""))) {
+    throw GradleException(
+        "BUZZ_ANDROID_APP_NAME must be 1-40 resource-safe characters, got: " + buzzAppName,
+    )
+}
+
 android {
     namespace = "xyz.block.buzz.mobile"
     compileSdk = flutter.compileSdkVersion
@@ -185,7 +209,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "xyz.block.buzz.mobile"
+        applicationId = buzzApplicationId
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 29
@@ -194,7 +218,7 @@ android {
         versionName = flutter.versionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["buzzAuthCallbackScheme"] = authCallbackScheme
-        resValue("string", "app_name", "Buzz")
+        resValue("string", "app_name", buzzAppName)
         // Firebase reads its options from these resources when no
         // google-services file is processed.
         suppliedFirebaseValues.forEach { (name, value) ->

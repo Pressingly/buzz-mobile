@@ -189,9 +189,16 @@ grep -q '<string>$(APP_DISPLAY_NAME)</string>' "$plist" \
 grep -q 'android:label="@string/app_name"' "$manifest" \
   && pass "Android manifest label resolves from resources" \
   || fail "Android manifest label must be @string/app_name"
-grep -q 'resValue("string", "app_name", "Buzz")' "$gradle" \
-  && pass "Gradle default app_name stays Buzz" \
-  || fail "Gradle must declare the default app_name resValue"
+grep -q 'resValue("string", "app_name", buzzAppName)' "$gradle" \
+  && grep -q 'BUZZ_ANDROID_APP_NAME' "$gradle" \
+  && grep -Eq '^\s+\?: "Buzz"$' "$gradle" \
+  && pass "Gradle app_name defaults to Buzz unless BUZZ_ANDROID_APP_NAME is set" \
+  || fail "Gradle must default app_name to Buzz, overridable by BUZZ_ANDROID_APP_NAME"
+grep -q 'applicationId = buzzApplicationId' "$gradle" \
+  && grep -q 'BUZZ_ANDROID_APPLICATION_ID' "$gradle" \
+  && grep -Eq '^\s+\?: "xyz\.block\.buzz\.mobile"$' "$gradle" \
+  && pass "Gradle applicationId defaults to xyz.block.buzz.mobile unless overridden" \
+  || fail "Gradle must default applicationId to xyz.block.buzz.mobile, overridable by BUZZ_ANDROID_APPLICATION_ID"
 grep -q 'worktreeLabel.matches' "$gradle" \
   && pass "Gradle validates the worktree label before use" \
   || fail "Gradle must validate the worktree label against a safe pattern"
