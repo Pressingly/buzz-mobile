@@ -300,7 +300,7 @@ gradle.taskGraph.whenReady {
             )
         }
         val keystore = file(configuredKeystore)
-        val repositoryRoot = rootProject.projectDir.parentFile.parentFile.canonicalFile
+        val repositoryRoot = rootProject.projectDir.parentFile.canonicalFile
         if (keystore.canonicalFile.toPath().startsWith(repositoryRoot.toPath())) {
             throw GradleException(
                 "BUZZ_ANDROID_UPLOAD_KEYSTORE_PATH must be outside the repository: $keystore",

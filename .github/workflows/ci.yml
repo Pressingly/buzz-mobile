@@ -166,6 +166,9 @@ jobs:
       - name: Test mobile recipe argument forwarding
         if: matrix.lane == 'checks'
         run: /bin/bash scripts/test-mobile-gateway-recipes.sh
+      - name: Test distributor build script
+        if: matrix.lane == 'checks'
+        run: /bin/bash scripts/test-mobile-distributor-build.sh
       - name: Test Mobile gate
         if: matrix.lane == 'checks'
         run: /bin/bash scripts/test-mobile-ci-gate.sh
