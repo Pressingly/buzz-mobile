@@ -33,6 +33,7 @@ mobile-check:
 # Run mobile tests
 mobile-test:
     /bin/bash ./scripts/test-mobile-gateway-recipes.sh
+    /bin/bash ./scripts/test-mobile-distributor-build.sh
     /bin/bash ./scripts/test-mobile-ci-gate.sh
     unset GIT_DIR GIT_WORK_TREE; cd {{mobile_dir}} && flutter test
     unset GIT_DIR GIT_WORK_TREE; cd {{mobile_dir}}/packages/buzz_secp256k1 && dart pub get && dart test
@@ -49,6 +50,10 @@ mobile-build-android:
     unset GIT_DIR GIT_WORK_TREE
     cd {{mobile_dir}}
     flutter "$@"
+
+# Build a distributor's app from an untracked config directory (see README)
+mobile-build-distributor config platform="all" mode="release":
+    /bin/bash ./scripts/mobile-build-distributor.sh "{{config}}" "{{platform}}" "{{mode}}"
 
 # Run the mobile app on iOS simulator (worktree-aware debug identity)
 mobile-dev:

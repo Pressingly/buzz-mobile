@@ -52,3 +52,7 @@ app.*.map.json
 
 # lefthook-generated hook scripts (machine-specific)
 .hooks/
+
+# Distributor build settings (see "Distributor builds" in README.md)
+.env
+/distributor/
