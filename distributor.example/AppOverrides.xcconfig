@@ -1,5 +1,5 @@
-// iOS identity, installed as ios/Flutter/AppOverrides.xcconfig while the
-// iOS build runs.
+// iOS identity and signing, installed as ios/Flutter/AppOverrides.xcconfig
+// while the iOS build runs.
 BUNDLE_IDENTIFIER = com.example.chat
 APP_DISPLAY_NAME = Example Chat
 BUZZ_DEVELOPMENT_TEAM = ABCDE12345

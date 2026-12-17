@@ -443,28 +443,46 @@ with example values:
   `--dart-define-from-file`, such as the
   [Builderlab settings](#builderlab-builds), `BUZZ_AUTH_CALLBACK_SCHEME` and
   `BUZZ_PUSH_GATEWAY_URL`.
-- `android.env`: `KEY=VALUE` lines exported to the Gradle build, such as
-  `BUZZ_ANDROID_APPLICATION_ID`, `BUZZ_ANDROID_APP_NAME`, `BUZZ_FIREBASE_*` and
-  the [release signing](#android-release-signing) variables. The file is read,
-  never run.
-- `AppOverrides.xcconfig`: the iOS identity. The command installs it as
-  `ios/Flutter/AppOverrides.xcconfig` for the iOS build and removes it again
-  afterwards. If that file already exists with other settings, the command
-  stops instead of replacing it.
+- `android.env`: the settings Gradle reads from the environment
+  (`BUZZ_ANDROID_APPLICATION_ID`, `BUZZ_ANDROID_APP_NAME`, `BUZZ_FIREBASE_*`
+  and the [release signing](#android-release-signing) variables). Other keys
+  are rejected. The file is read, never run.
+- `AppOverrides.xcconfig`: the iOS identity and signing (`BUNDLE_IDENTIFIER`,
+  `APP_DISPLAY_NAME`, `BUZZ_DEVELOPMENT_TEAM`, `CODE_SIGN_*`). The command
+  installs it as `ios/Flutter/AppOverrides.xcconfig` while the iOS build runs
+  and removes it afterwards. It may not `#include` other files.
 
-When `android.env` sets `BUZZ_ANDROID_APPLICATION_ID` or the xcconfig sets
-`BUNDLE_IDENTIFIER`, `dart-defines.env` must set `BUZZ_AUTH_CALLBACK_SCHEME`.
+Both `.env` files take one `KEY=value` per line, with no spaces around `=`.
+Quote a value that has spaces (`KEY="Example Chat"`). Whole-line `#` comments
+are allowed; comments after a value, and a key set twice, are rejected.
+Flutter reads every line this format accepts the same way.
+
+The build uses only these files. `BUZZ_*` variables from your shell, or from a
+`.env` file the Justfile loads, are cleared first. An iOS build stops if
+`ios/Flutter/AppOverrides.xcconfig` already holds your own settings; move it
+aside first. When the config changes the Android application ID or the iOS
+bundle identifier, `dart-defines.env` must set a valid
+`BUZZ_AUTH_CALLBACK_SCHEME`.
 
 ```bash
-cp -R distributor.example ../example-buzz-config
-just mobile-build-distributor ../example-buzz-config                 # Android bundle and iOS archive
-just mobile-build-distributor ../example-buzz-config android debug   # debug APK
+cp -R distributor.example ../example-buzz-config   # then edit the copies
+just mobile-build-distributor ../example-buzz-config android debug
+just mobile-build-distributor ../example-buzz-config all release --build-name=1.2.0 --build-number=42
 ```
 
 The platform is `android`, `ios` or `all` (default); the mode is `release`
-(default) or `debug`. A release builds an Android app bundle and an iOS
-archive (`flutter build ipa`), so it needs the signing settings in the config;
-a debug build makes an APK and an unsigned iOS app.
+(default) or `debug`. Arguments after the mode go to every `flutter build`,
+for example the `--build-name` and `--build-number` a store upload needs
+(without them, `pubspec.yaml`'s version is used). Relative paths are resolved
+from the directory you run the command in.
+
+A release builds an Android app bundle and an iOS archive
+(`flutter build ipa`), signed with the settings in the config; the Android
+upload keystore must sit outside this checkout, at an absolute path. A debug
+build makes an APK and an unsigned iOS app. Debug builds in a git worktree
+also take that worktree's debug identity (see
+[Worktree-aware debug identity](#worktree-aware-debug-identity)), so use
+release builds to check the distributor's identity.
 
 ## Android release signing
 

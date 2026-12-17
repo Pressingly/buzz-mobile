@@ -51,9 +51,9 @@ mobile-build-android:
     cd {{mobile_dir}}
     flutter "$@"
 
-# Build a distributor's app from an untracked config directory (see README)
-mobile-build-distributor config platform="all" mode="release":
-    /bin/bash ./scripts/mobile-build-distributor.sh "{{config}}" "{{platform}}" "{{mode}}"
+# Build a distributor's app from a config directory kept out of this repository (see README)
+mobile-build-distributor config platform="all" mode="release" *flutter_args:
+    cd {{quote(invocation_directory())}} && /bin/bash {{quote(justfile_directory() / "scripts/mobile-build-distributor.sh")}} {{quote(config)}} {{quote(platform)}} {{quote(mode)}} {{flutter_args}}
 
 # Run the mobile app on iOS simulator (worktree-aware debug identity)
 mobile-dev:

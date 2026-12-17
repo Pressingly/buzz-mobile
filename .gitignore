@@ -53,6 +53,8 @@ app.*.map.json
 # lefthook-generated hook scripts (machine-specific)
 .hooks/
 
-# Distributor build settings (see "Distributor builds" in README.md)
+# Loaded by the Justfile (set dotenv-load); may hold local settings
 .env
+
+# Distributor build config (see "Distributor builds" in README.md)
 /distributor/
