@@ -89,4 +89,34 @@ void main() {
       expect(matches(url), isFalse, reason: url);
     }
   });
+
+  test('BUZZ_REMOTE_AGENTS defaults on and turns off only with false', () {
+    for (final (value, expected) in [
+      ('', true),
+      ('true', true),
+      ('false', false),
+    ]) {
+      for (final distribution in ['', 'public']) {
+        final config = BuilderlabBuild.parse(
+          distribution: distribution,
+          url: distribution.isEmpty ? '' : 'https://id.example.org',
+          relays: distribution.isEmpty ? '' : relays,
+          remoteAgents: value,
+        );
+        expect(config.remoteAgents, expected, reason: '$distribution "$value"');
+      }
+    }
+    for (final value in ['off', '0', 'False', ' false', 'no']) {
+      expect(
+        () => BuilderlabBuild.parse(
+          distribution: '',
+          url: '',
+          relays: '',
+          remoteAgents: value,
+        ),
+        throwsStateError,
+        reason: value,
+      );
+    }
+  });
 }

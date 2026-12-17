@@ -18,11 +18,13 @@ abstract final class BuilderlabBuild {
     BuilderlabDistribution? distribution,
     Uri? origin,
     List<String> relayDomains,
+    bool remoteAgents,
   })
   _config = parse(
     distribution: const String.fromEnvironment('BUZZ_DISTRIBUTION'),
     url: const String.fromEnvironment('BUZZ_BUILDERLAB_URL'),
     relays: const String.fromEnvironment('BUZZ_BUILDERLAB_RELAYS'),
+    remoteAgents: const String.fromEnvironment('BUZZ_REMOTE_AGENTS'),
     retired: [
       if (const bool.hasEnvironment('BUZZ_AUTH_DOMAINS')) 'BUZZ_AUTH_DOMAINS',
       if (const bool.hasEnvironment('BUZZ_ORGANIZATION_URL'))
@@ -49,6 +51,16 @@ abstract final class BuilderlabBuild {
   /// subdomains; an internal build matches only these exact hosts.
   static List<String> get relayDomains => _config.relayDomains;
 
+  /// `BUZZ_REMOTE_AGENTS`: `false` turns off remote agents, the agents that run
+  /// on this build's Builderlab, for an account host that does not serve them.
+  /// Unset or `true` keeps them on.
+  static bool get remoteAgents =>
+      debugRemoteAgentsOverride ?? _config.remoteAgents;
+
+  /// Replaces [remoteAgents] in tests; reset to null in tearDown.
+  @visibleForTesting
+  static bool? debugRemoteAgentsOverride;
+
   /// Matches a configured domain and its subdomains, never a string suffix.
   static bool matchesHost(String host, List<String> domains) {
     final normalized = host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '');
@@ -74,11 +86,13 @@ abstract final class BuilderlabBuild {
     BuilderlabDistribution? distribution,
     Uri? origin,
     List<String> relayDomains,
+    bool remoteAgents,
   })
   parse({
     required String distribution,
     required String url,
     required String relays,
+    String remoteAgents = '',
     List<String> retired = const [],
   }) {
     // A pipeline still passing the former settings would otherwise ship a
@@ -89,9 +103,19 @@ abstract final class BuilderlabBuild {
         'BUZZ_BUILDERLAB_URL and BUZZ_BUILDERLAB_RELAYS instead',
       );
     }
+    final agents = switch (remoteAgents) {
+      '' || 'true' => true,
+      'false' => false,
+      _ => throw StateError('BUZZ_REMOTE_AGENTS must be true or false'),
+    };
     final domains = _parseDomains(relays);
     if (distribution.isEmpty && url.isEmpty && domains.isEmpty) {
-      return (distribution: null, origin: null, relayDomains: const []);
+      return (
+        distribution: null,
+        origin: null,
+        relayDomains: const <String>[],
+        remoteAgents: agents,
+      );
     }
     if (distribution.isEmpty || url.isEmpty || domains.isEmpty) {
       throw StateError(
@@ -128,7 +152,12 @@ abstract final class BuilderlabBuild {
         'An internal build needs its own Builderlab, not ${origin.host}',
       );
     }
-    return (distribution: kind, origin: origin, relayDomains: domains);
+    return (
+      distribution: kind,
+      origin: origin,
+      relayDomains: domains,
+      remoteAgents: agents,
+    );
   }
 
   static List<String> _parseDomains(String relays) => List.unmodifiable(

@@ -8,6 +8,7 @@ import 'hosted_http_fixture.dart';
 import 'dart:convert';
 
 import 'package:buzz/shared/hosted/builderlab_account.dart';
+import 'package:buzz/shared/hosted/builderlab_build.dart';
 import 'package:buzz/shared/storage/serial_queue.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -973,6 +974,46 @@ void main() {
       expect(jsonDecode((await stored())!)['credential'], 'session-2');
     },
   );
+
+  test('a build without remote agents sends no beekeeper request', () async {
+    BuilderlabBuild.debugRemoteAgentsOverride = false;
+    addTearDown(() => BuilderlabBuild.debugRemoteAgentsOverride = null);
+    var beekeeper = 0;
+    final client = BuilderlabAccountClient(
+      httpClient: MockClient((request) async {
+        if (request.url.path.endsWith('/exchange')) {
+          return http.Response(
+            jsonEncode({'session_credential': 'secret', 'expires_at': expiry}),
+            200,
+          );
+        }
+        if (request.url.path.contains('/beekeeper/')) beekeeper++;
+        return http.Response(
+          jsonEncode({'subject': 'account-1', 'expires_at': expiry}),
+          200,
+        );
+      }),
+    );
+    await client.exchange(code: 'one-use', verifier: verifier);
+    for (final route in [
+      'get-model-catalog',
+      'register-agent',
+      'update-agent',
+      'delete-agent',
+      'attest-agent',
+      'list-agents',
+    ]) {
+      expect(
+        () => client.post('/v3/beekeeper/$route', {}),
+        throwsArgumentError,
+        reason: route,
+      );
+    }
+    // A post that got past the allowlist would reach MockClient only after
+    // its queued session check; let any such work run before counting.
+    await pumpEventQueue();
+    expect(beekeeper, 0);
+  });
 
   test('only agent listings may exceed the default response bound', () async {
     // 100 KB: past the 64 KB default, as a few full-length instructions are.

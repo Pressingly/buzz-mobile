@@ -12,6 +12,7 @@ import 'package:buzz/shared/http/app_http_client.dart';
 import '../diagnostics/diagnostic_reporter.dart';
 import '../storage/secure_storage.dart';
 
+import 'builderlab_build.dart';
 import 'hosted_environment.dart';
 import 'bounded_http_response.dart';
 import 'clock_hint.dart';
@@ -478,8 +479,9 @@ class BuilderlabAccountClient {
     String? signer,
     String? expectedSubject,
   }) {
+    // A build without remote agents never reaches the remote agent API.
     if (!RegExp(r'^/v1/buzz(/[a-z0-9_-]+)+$').hasMatch(path) &&
-        !_beekeeperRoutes.contains(path)) {
+        !(BuilderlabBuild.remoteAgents && _beekeeperRoutes.contains(path))) {
       throw ArgumentError.value(
         path,
         'path',

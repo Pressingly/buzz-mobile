@@ -17,6 +17,7 @@ import 'features/age_gate/age_signal_push_bootstrap.dart';
 import 'features/agents/agents_page.dart';
 import 'features/invites/invite_join_provider.dart';
 import 'shared/agents/agents_surface.dart';
+import 'shared/hosted/builderlab_build.dart';
 import 'shared/diagnostics/diagnostic_member_binding.dart';
 import 'shared/diagnostics/diagnostic_navigation_observer.dart';
 import 'shared/diagnostics/diagnostic_reporter.dart';
@@ -114,8 +115,13 @@ ProviderScope buildRootProviderScope({
       final summary = ref.watch(cache.select((values) => values[rootId]));
       return threadSummaryFromRelay(rootId, summary);
     }),
-    agentCreationSurfaceProvider.overrideWithValue(
-      (context, link) async => unawaited(showAgents(context, draft: link)),
+    // A build without remote agents has no agent creation to open. Read when
+    // a link arrives, so a bad build setting surfaces on the first frame
+    // rather than before runApp.
+    agentCreationSurfaceProvider.overrideWith(
+      (ref) => BuilderlabBuild.remoteAgents
+          ? (context, link) async => unawaited(showAgents(context, draft: link))
+          : null,
     ),
     diagnosticReporterProvider.overrideWithValue(reporter),
     diagnosticScreenClassifierProvider.overrideWithValue(diagnosticScreenOf),

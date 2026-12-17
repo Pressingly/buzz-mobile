@@ -4,6 +4,7 @@ import 'package:buzz/shared/agents/remote_agents.dart';
 import 'package:buzz/shared/community/community.dart';
 import 'package:buzz/shared/community/community_provider.dart';
 import 'package:buzz/shared/hosted/account_identity_store.dart';
+import 'package:buzz/shared/hosted/builderlab_build.dart';
 import 'package:buzz/shared/hosted/hosted_relay_auth.dart';
 import 'package:buzz/shared/hosted/organization_environment.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -55,6 +56,9 @@ void main() {
         supportsRemoteAgents(_community('wss://test.communities.buzz.xyz')),
         isFalse,
       );
+      BuilderlabBuild.debugRemoteAgentsOverride = false;
+      addTearDown(() => BuilderlabBuild.debugRemoteAgentsOverride = null);
+      expect(supportsRemoteAgents(_community('wss://$host')), isFalse);
     },
     skip: skip,
   );

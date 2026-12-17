@@ -35,6 +35,12 @@ community creation, backup/recovery UI, reconnect prompts, or background account
 restoration. QR/code pairing, community links and invites use Nostr-only entry.
 Saved account keys and sessions are retained for a later enabled build.
 
+`BUZZ_REMOTE_AGENTS=false` turns off remote agents, the agents that run on the
+build's Builderlab, for an account host that does not serve them: the app hides
+their UI and never calls the remote agent API. Unset or `true` keeps them on;
+any other value is a configuration error, reported on launch like the other
+settings. Local and desktop-managed agents are unaffected.
+
 A public build signs in with Builderlab's web account setup, and requires it for
 communities under `BUZZ_BUILDERLAB_RELAYS`, which also places new communities
 under the first domain. QR pairing and other communities stay available.
