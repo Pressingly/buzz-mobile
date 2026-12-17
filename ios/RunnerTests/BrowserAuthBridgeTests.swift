@@ -12,7 +12,10 @@ final class BrowserAuthBridgeTests: XCTestCase {
     let bridge = BuzzBrowserAuthBridge(messenger: messenger, isActive: { active },
       startSession: { _ in starts += 1; return true })
     defer { withExtendedLifetime(bridge) {} }
-    let arguments = ["url": "https://app.builderlabstaging.xyz/auth/native"]
+    let arguments = [
+      "url": "https://app.builderlabstaging.xyz/auth/native",
+      "callbackScheme": "com.example.app",
+    ]
     var results: [String] = []
     messenger.invoke("start", arguments: arguments) {
       results.append(($0 as? FlutterError)?.code ?? "success")
@@ -41,6 +44,26 @@ final class BrowserAuthBridgeTests: XCTestCase {
     messenger.invoke("start", arguments: arguments) { _ in }
     XCTAssertEqual(starts, 2, "Ordinary active-app login should start immediately")
     messenger.invoke("cancel", arguments: [:]) { _ in }
+  }
+
+  @MainActor
+  func testStartWithoutCallbackSchemeIsUnavailable() {
+    let messenger = BrowserAuthTestMessenger()
+    var starts = 0
+    let bridge = BuzzBrowserAuthBridge(messenger: messenger, isActive: { true },
+      startSession: { _ in starts += 1; return true })
+    defer { withExtendedLifetime(bridge) {} }
+    var results: [String] = []
+    for arguments in [
+      ["url": "https://app.builderlabstaging.xyz/auth/native"],
+      ["url": "https://app.builderlabstaging.xyz/auth/native", "callbackScheme": ""],
+    ] {
+      messenger.invoke("start", arguments: arguments) {
+        results.append(($0 as? FlutterError)?.code ?? "success")
+      }
+    }
+    XCTAssertEqual(results, ["unavailable", "unavailable"])
+    XCTAssertEqual(starts, 0, "Sign-in must not open without a callback scheme")
   }
 
   func testAllowsOnlyBuilderlabLoginPages() {

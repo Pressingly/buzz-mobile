@@ -26,6 +26,11 @@ class BrowserAuthPluginTest {
         val messenger = Messenger()
         var launches = 0
         val plugin = BrowserAuthPlugin(Activity(), messenger) { launches++ }
+        val missingScheme = messenger.call("start", mapOf(
+            "url" to "https://app.builderlab.xyz/api/goose/v1/auth/login?state=none",
+        ))
+        assertEquals("unavailable", missingScheme.error)
+        assertEquals(0, launches)
         val first = messenger.start("first")
         plugin.onResume() // Initial resume is not a close.
         assertEquals(0, first.replies)
@@ -37,12 +42,17 @@ class BrowserAuthPluginTest {
         val second = messenger.start("second")
         plugin.onPause()
         plugin.onNewIntent(Intent(Intent.ACTION_VIEW, Uri.parse(
-            "xyz.block.buzz.mobile:/auth/callback?state=first&code=old",
+            "com.example.app:/auth/callback?state=first&code=old",
         )))
         plugin.onResume() // Return caused by the stale callback, not dismissal.
         assertEquals(0, second.replies)
         plugin.onPause() // The current browser can still complete.
-        val callback = "xyz.block.buzz.mobile:/auth/callback?state=second&code=code"
+        // Another scheme is not this attempt's callback; the attempt stays open.
+        plugin.onNewIntent(Intent(Intent.ACTION_VIEW, Uri.parse(
+            "com.example.other:/auth/callback?state=second&code=other",
+        )))
+        assertEquals(0, second.replies)
+        val callback = "com.example.app:/auth/callback?state=second&code=code"
         plugin.onNewIntent(Intent(Intent.ACTION_VIEW, Uri.parse(callback)))
         plugin.onResume()
         assertEquals(callback, second.value)
@@ -79,6 +89,7 @@ class BrowserAuthPluginTest {
         var handler: BinaryMessenger.BinaryMessageHandler? = null
         fun start(state: String) = call("start", mapOf(
             "url" to "https://app.builderlab.xyz/api/goose/v1/auth/login?state=$state",
+            "callbackScheme" to "com.example.app",
         ))
         fun call(method: String, arguments: Any?): Reply {
             val reply = Reply()

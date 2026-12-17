@@ -38,13 +38,25 @@ class BrowserAuth {
     DateTime Function()? now,
     Uri? origin,
   }) : _storage = storage ?? accountSecureStorage,
-       _openBrowser = openBrowser ?? _openPlatformBrowser,
+       _openBrowser = openBrowser ?? openPlatformBrowser,
        _now = now ?? DateTime.now,
        origin = origin ?? HostedEnvironment.origin {
     _owners.add(this);
   }
 
-  static const callback = 'xyz.block.buzz.mobile:/auth/callback';
+  /// The sign-in callback URI scheme, set per build with
+  /// `--dart-define=BUZZ_AUTH_CALLBACK_SCHEME=...`. Native code receives it
+  /// with each `start` call; Android's Gradle build reads the same define for
+  /// the manifest intent filter.
+  static const callbackScheme = String.fromEnvironment(
+    'BUZZ_AUTH_CALLBACK_SCHEME',
+    defaultValue: 'xyz.block.buzz.mobile',
+  );
+  static const callback = '$callbackScheme:/auth/callback';
+
+  /// Lowercase only: Dart's [Uri] lowercases schemes, Android's does not.
+  static bool isValidCallbackScheme(String scheme) =>
+      RegExp(r'^[a-z][a-z0-9+.\-]*$').hasMatch(scheme);
   static final _owners = <BrowserAuth>{};
 
   /// The account origin this owner signs in to.
@@ -81,13 +93,13 @@ class BrowserAuth {
     _initialized = true;
     final links = AppLinks();
     _links = links.uriLinkStream.listen((uri) {
-      if (uri.scheme == 'xyz.block.buzz.mobile') {
+      if (uri.scheme == callbackScheme) {
         unawaited(receive(uri).catchError((Object _) {}));
       }
     }, onError: (Object _) => _fail(BrowserAuthFailure.unavailable));
     try {
       final initial = await links.getInitialLink();
-      if (initial != null && initial.scheme == 'xyz.block.buzz.mobile') {
+      if (initial != null && initial.scheme == callbackScheme) {
         await receive(initial);
       }
     } catch (_) {
@@ -323,11 +335,25 @@ class BrowserAuth {
     await _failures.close();
   }
 
-  static Future<String?> _openPlatformBrowser(Uri uri) async {
+  /// Opens the native sign-in browser. [scheme] is the compiled
+  /// [callbackScheme] in production; tests pass others to cover a
+  /// misconfigured build.
+  @visibleForTesting
+  static Future<String?> openPlatformBrowser(
+    Uri uri, {
+    String scheme = callbackScheme,
+  }) async {
+    // A misconfigured build fails closed instead of sending an unusable
+    // returnTo to the sign-in server.
+    if (!isValidCallbackScheme(scheme)) {
+      debugPrint('BUZZ_AUTH_CALLBACK_SCHEME is not a valid URI scheme');
+      throw BrowserAuthFailure.unavailable;
+    }
     if (defaultTargetPlatform == TargetPlatform.iOS ||
         defaultTargetPlatform == TargetPlatform.android) {
       return _channel.invokeMethod<String>('start', {
         'url': uri.toString(),
+        'callbackScheme': scheme,
         if (kDebugMode &&
             const bool.fromEnvironment('BUZZ_DEBUG_PRIVATE_LOGIN'))
           'ephemeral': 'true',

@@ -32,15 +32,18 @@ final class BuzzBrowserAuthBridge: NSObject, ASWebAuthenticationPresentationCont
         return
       }
       guard call.method == "start" else { result(FlutterMethodNotImplemented); return }
+      // Dart owns the callback scheme (BUZZ_AUTH_CALLBACK_SCHEME) and sends it
+      // with every start; ASWebAuthenticationSession needs no URL-type entry.
       guard self.session == nil,
         let args = call.arguments as? [String: String],
         let raw = args["url"], let url = URL(string: raw),
+        let callbackScheme = args["callbackScheme"], !callbackScheme.isEmpty,
         Self.allowsLogin(url)
       else { result(FlutterError(code: "unavailable", message: nil, details: nil)); return }
       self.pending = result
       let attemptID = UUID()
       self.attemptID = attemptID
-      let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "xyz.block.buzz.mobile") { [weak self] callback, error in
+      let session = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme) { [weak self] callback, error in
         DispatchQueue.main.async {
           guard self?.attemptID == attemptID else { return }
           let cancelled = (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin

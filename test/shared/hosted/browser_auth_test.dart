@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:buzz/shared/hosted/browser_auth.dart';
 import 'package:buzz/shared/hosted/hosted_environment.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -100,7 +101,7 @@ void main() {
         '${BrowserAuth.callback}?code=x',
         '${BrowserAuth.callback}?state=wrong&code=x',
         '${BrowserAuth.callback}?state=$state&state=$state&code=x',
-        'xyz.block.buzz.mobile://auth/callback?state=$state&code=x',
+        '${BrowserAuth.callbackScheme}://auth/callback?state=$state&code=x',
         '${BrowserAuth.callback}/?state=$state&code=x',
         '${BrowserAuth.callback}?state=$state&code=x#fragment',
       ]) {
@@ -181,5 +182,78 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(codes.single.intent['target'], 'new');
     await auth.dispose();
+  });
+
+  test('platform sign-in carries the compiled callback scheme', () async {
+    final calls = <MethodCall>[];
+    const channel = MethodChannel('buzz/browser_auth');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    Future<List<BrowserAuthFailure>> signIn(BrowserAuth auth) async {
+      addTearDown(auth.dispose);
+      final failures = <BrowserAuthFailure>[];
+      auth.failures.listen(failures.add);
+      calls.clear();
+      await auth.start({'relay': 'wss://example.communities.buzz.xyz'});
+      await Future<void>.delayed(Duration.zero);
+      return failures;
+    }
+
+    List<MethodCall> starts() =>
+        calls.where((call) => call.method == 'start').toList();
+
+    final failures = await signIn(BrowserAuth());
+    if (BrowserAuth.isValidCallbackScheme(BrowserAuth.callbackScheme)) {
+      final arguments = Map<String, Object?>.from(
+        starts().single.arguments as Map,
+      );
+      expect(arguments['callbackScheme'], BrowserAuth.callbackScheme);
+      expect(
+        Uri.parse(arguments['url']! as String).queryParameters['returnTo'],
+        BrowserAuth.callback,
+      );
+      expect(failures, isEmpty);
+    } else {
+      expect(starts(), isEmpty);
+      expect(failures, [BrowserAuthFailure.unavailable]);
+    }
+    if (!const bool.hasEnvironment('BUZZ_AUTH_CALLBACK_SCHEME')) {
+      expect(BrowserAuth.callback, 'xyz.block.buzz.mobile:/auth/callback');
+    }
+
+    // A misconfigured build never opens the browser.
+    for (final scheme in ['', 'Com.Example.Chat']) {
+      final misconfigured = await signIn(
+        BrowserAuth(
+          openBrowser: (uri) =>
+              BrowserAuth.openPlatformBrowser(uri, scheme: scheme),
+        ),
+      );
+      expect(starts(), isEmpty, reason: scheme);
+      expect(misconfigured, [BrowserAuthFailure.unavailable], reason: scheme);
+    }
+  });
+
+  test('callback scheme validation', () {
+    for (final (scheme, valid) in [
+      ('xyz.block.buzz.mobile', true),
+      ('com.example.app', true),
+      ('a+b-c.d', true),
+      ('x', true),
+      ('', false),
+      ('Com.Example.App', false),
+      ('1app', false),
+      ('com.example:app', false),
+      ('com/example', false),
+      ('com example', false),
+      ('com_example', false),
+    ]) {
+      expect(BrowserAuth.isValidCallbackScheme(scheme), valid, reason: scheme);
+    }
   });
 }

@@ -23,14 +23,28 @@ val uploadSigningValues =
 val missingUploadSigningValues = uploadSigningValues.filterValues { it.isNullOrBlank() }.keys
 val hasUploadSigning = missingUploadSigningValues.isEmpty()
 val dartDefines = providers.gradleProperty("dart-defines").orNull.orEmpty()
-val pushGatewayDefinePrefix = "BUZZ_PUSH_GATEWAY_URL="
-val pushGatewayOrigins =
+val decodedDartDefines =
     dartDefines.split(',').mapNotNull { encoded ->
-        val define = runCatching { String(Base64.getDecoder().decode(encoded)) }.getOrNull()
-        define
-            ?.takeIf { it.startsWith(pushGatewayDefinePrefix) }
-            ?.removePrefix(pushGatewayDefinePrefix)
+        runCatching { String(Base64.getDecoder().decode(encoded)) }.getOrNull()
     }
+fun dartDefineValues(name: String): List<String> =
+    decodedDartDefines.filter { it.startsWith("$name=") }.map { it.removePrefix("$name=") }
+val pushGatewayOrigins = dartDefineValues("BUZZ_PUSH_GATEWAY_URL")
+
+// Sign-in callback scheme: the same Dart define BrowserAuth.callbackScheme
+// reads, registered here as the manifest's buzzAuthCallbackScheme placeholder
+// for the auth intent filter.
+val authCallbackSchemes = dartDefineValues("BUZZ_AUTH_CALLBACK_SCHEME")
+if (authCallbackSchemes.size > 1) {
+    throw GradleException("BUZZ_AUTH_CALLBACK_SCHEME must be supplied at most once.")
+}
+val authCallbackScheme = authCallbackSchemes.singleOrNull() ?: "xyz.block.buzz.mobile"
+if (!authCallbackScheme.matches(Regex("""[a-z][a-z0-9+.\-]*"""))) {
+    throw GradleException(
+        "BUZZ_AUTH_CALLBACK_SCHEME must be a lowercase URI scheme ([a-z][a-z0-9+.-]*), got: " +
+            authCallbackScheme,
+    )
+}
 fun isValidPushGatewayOrigin(value: String, requireHttps: Boolean): Boolean {
     val uri = runCatching { URI(value) }.getOrNull() ?: return false
     val scheme = uri.scheme?.lowercase()
@@ -156,6 +170,30 @@ if (externalReleaseSigning && uploadSigningValues.values.any { !it.isNullOrBlank
     )
 }
 
+// Distributor identity, set in the build environment like the signing and
+// Firebase values above. Unset or blank keeps this repository's identity.
+// Debug builds still append their worktree or AppOverrides applicationIdSuffix,
+// and keep their own debug launcher name when one is set.
+val buzzApplicationId =
+    providers.environmentVariable("BUZZ_ANDROID_APPLICATION_ID").orNull
+        ?.takeIf { it.isNotBlank() }
+        ?: "xyz.block.buzz.mobile"
+if (!buzzApplicationId.matches(Regex("""[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+"""))) {
+    throw GradleException(
+        "BUZZ_ANDROID_APPLICATION_ID must be a valid Android application ID " +
+            "(for example com.example.app), got: " + buzzApplicationId,
+    )
+}
+val buzzAppName =
+    providers.environmentVariable("BUZZ_ANDROID_APP_NAME").orNull
+        ?.takeIf { it.isNotBlank() }
+        ?: "Buzz"
+if (!buzzAppName.matches(Regex("""[A-Za-z0-9][A-Za-z0-9 ._()\-]{0,39}"""))) {
+    throw GradleException(
+        "BUZZ_ANDROID_APP_NAME must be 1-40 resource-safe characters, got: " + buzzAppName,
+    )
+}
+
 android {
     namespace = "xyz.block.buzz.mobile"
     compileSdk = flutter.compileSdkVersion
@@ -171,7 +209,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "xyz.block.buzz.mobile"
+        applicationId = buzzApplicationId
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 29
@@ -179,7 +217,8 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        resValue("string", "app_name", "Buzz")
+        manifestPlaceholders["buzzAuthCallbackScheme"] = authCallbackScheme
+        resValue("string", "app_name", buzzAppName)
         // Firebase reads its options from these resources when no
         // google-services file is processed.
         suppliedFirebaseValues.forEach { (name, value) ->
