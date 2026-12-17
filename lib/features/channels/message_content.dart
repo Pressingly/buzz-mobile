@@ -120,7 +120,8 @@ String _safeDownloadedFilename(String filename) {
   return safe.isEmpty ? 'attachment' : safe;
 }
 
-final _authCallbackScheme = Uri.parse(BrowserAuth.callback).scheme;
+// Not parsed: an invalid configured scheme must not make every link throw.
+const _authCallbackScheme = BrowserAuth.callbackScheme;
 
 /// Renders message content with markdown formatting, @mentions, #channel links,
 /// and media-aware markdown images/videos.

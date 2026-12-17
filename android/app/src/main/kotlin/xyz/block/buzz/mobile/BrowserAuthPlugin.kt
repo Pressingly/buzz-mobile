@@ -18,6 +18,7 @@ internal class BrowserAuthPlugin(
     private val channel = MethodChannel(messenger, "buzz/browser_auth")
     private var pending: MethodChannel.Result? = null
     private var state: String? = null
+    private var callbackScheme: String? = null
     private var departed = false
 
     init {
@@ -25,12 +26,18 @@ internal class BrowserAuthPlugin(
             when (call.method) {
                 "start" -> {
                     val url = call.argument<String>("url")?.let(Uri::parse)
-                    if (url == null || url.scheme != "https" || url.host.isNullOrEmpty()) {
+                    // Dart owns the scheme (BUZZ_AUTH_CALLBACK_SCHEME); the
+                    // manifest registers the same value at build time.
+                    val scheme = call.argument<String>("callbackScheme")
+                    if (url == null || url.scheme != "https" || url.host.isNullOrEmpty() ||
+                        scheme.isNullOrEmpty()
+                    ) {
                         result.error("unavailable", "Unable to open sign-in.", null)
                     } else {
                         cancel()
                         pending = result
                         state = url.getQueryParameter("state")
+                        callbackScheme = scheme
                         departed = false
                         try {
                             launch(url)
@@ -58,7 +65,7 @@ internal class BrowserAuthPlugin(
 
     fun onNewIntent(intent: Intent) {
         val uri = intent.data ?: return
-        if (pending == null || uri.scheme != "xyz.block.buzz.mobile" ||
+        if (pending == null || uri.scheme != callbackScheme ||
             uri.encodedSchemeSpecificPart.substringBefore('?') != "/auth/callback"
         ) return
         // A rejected auth callback also brings the Activity back. Its resume
@@ -74,6 +81,7 @@ internal class BrowserAuthPlugin(
     private fun clear() {
         pending = null
         state = null
+        callbackScheme = null
         departed = false
     }
 
