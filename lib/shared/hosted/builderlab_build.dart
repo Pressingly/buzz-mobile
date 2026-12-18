@@ -19,12 +19,14 @@ abstract final class BuilderlabBuild {
     Uri? origin,
     List<String> relayDomains,
     bool remoteAgents,
+    bool keyExport,
   })
   _config = parse(
     distribution: const String.fromEnvironment('BUZZ_DISTRIBUTION'),
     url: const String.fromEnvironment('BUZZ_BUILDERLAB_URL'),
     relays: const String.fromEnvironment('BUZZ_BUILDERLAB_RELAYS'),
     remoteAgents: const String.fromEnvironment('BUZZ_REMOTE_AGENTS'),
+    keyExport: const String.fromEnvironment('BUZZ_KEY_EXPORT'),
     retired: [
       if (const bool.hasEnvironment('BUZZ_AUTH_DOMAINS')) 'BUZZ_AUTH_DOMAINS',
       if (const bool.hasEnvironment('BUZZ_ORGANIZATION_URL'))
@@ -61,6 +63,15 @@ abstract final class BuilderlabBuild {
   @visibleForTesting
   static bool? debugRemoteAgentsOverride;
 
+  /// `BUZZ_KEY_EXPORT`: `false` removes the user's ways to export their
+  /// private key (file export and sending it to Buzz Desktop), for a sign-in
+  /// server that holds its users' keys. Unset or `true` keeps them.
+  static bool get keyExport => debugKeyExportOverride ?? _config.keyExport;
+
+  /// Replaces [keyExport] in tests; reset to null in tearDown.
+  @visibleForTesting
+  static bool? debugKeyExportOverride;
+
   /// Matches a configured domain and its subdomains, never a string suffix.
   static bool matchesHost(String host, List<String> domains) {
     final normalized = host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '');
@@ -87,12 +98,14 @@ abstract final class BuilderlabBuild {
     Uri? origin,
     List<String> relayDomains,
     bool remoteAgents,
+    bool keyExport,
   })
   parse({
     required String distribution,
     required String url,
     required String relays,
     String remoteAgents = '',
+    String keyExport = '',
     List<String> retired = const [],
   }) {
     // A pipeline still passing the former settings would otherwise ship a
@@ -108,6 +121,11 @@ abstract final class BuilderlabBuild {
       'false' => false,
       _ => throw StateError('BUZZ_REMOTE_AGENTS must be true or false'),
     };
+    final export = switch (keyExport) {
+      '' || 'true' => true,
+      'false' => false,
+      _ => throw StateError('BUZZ_KEY_EXPORT must be true or false'),
+    };
     final domains = _parseDomains(relays);
     if (distribution.isEmpty && url.isEmpty && domains.isEmpty) {
       return (
@@ -115,6 +133,7 @@ abstract final class BuilderlabBuild {
         origin: null,
         relayDomains: const <String>[],
         remoteAgents: agents,
+        keyExport: export,
       );
     }
     if (distribution.isEmpty || url.isEmpty || domains.isEmpty) {
@@ -157,6 +176,7 @@ abstract final class BuilderlabBuild {
       origin: origin,
       relayDomains: domains,
       remoteAgents: agents,
+      keyExport: export,
     );
   }
 

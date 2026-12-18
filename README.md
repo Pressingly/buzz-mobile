@@ -41,6 +41,13 @@ their UI and never calls the remote agent API. Unset or `true` keeps them on;
 any other value is a configuration error, reported on launch like the other
 settings. Local and desktop-managed agents are unaffected.
 
+`BUZZ_KEY_EXPORT=false` is for a sign-in server that holds its users' private
+keys. It removes the user's ways to export the key: Settings has no Connection
+section ("Export private key" and "Send identity to desktop"), and both export
+paths refuse to run. The public key stays copyable; importing a key and the
+encrypted backup to the build's own Builderlab are unchanged. Unset or `true` keeps export; any other value is a
+configuration error, reported on launch like the other settings.
+
 A public build signs in with Builderlab's web account setup, and requires it for
 communities under `BUZZ_BUILDERLAB_RELAYS`, which also places new communities
 under the first domain. QR pairing and other communities stay available.
