@@ -18,6 +18,7 @@ import '../community/community_provider.dart';
 import '../crypto/nip_oa.dart';
 import '../hosted/account_identity_store.dart';
 import '../hosted/builderlab_account.dart';
+import '../hosted/builderlab_build.dart';
 import '../hosted/device_identity_source.dart';
 import '../hosted/hosted_environment.dart';
 import '../hosted/hosted_relay_auth.dart';
@@ -53,8 +54,10 @@ final savedRemoteAvailabilityProvider = FutureProvider<Set<String>?>((
 });
 
 /// Remote agents run on Builderlab, so they exist only in builds with
-/// Builderlab enabled and only in hosted communities this build supports.
+/// Builderlab and remote agents enabled, and only in hosted communities this
+/// build supports.
 bool supportsRemoteAgents(Community? community) =>
+    BuilderlabBuild.remoteAgents &&
     (HostedEnvironment.enabled || OrganizationEnvironment.enabled) &&
     community != null &&
     community.pubkey != null &&
@@ -410,6 +413,9 @@ class RemoteAgentController extends ChangeNotifier {
   bool registryLoaded = false;
 
   Future<void> refresh() async {
+    // A build without remote agents never lists the registry, so Agents shows
+    // neither remote agents nor a listing failure.
+    if (!BuilderlabBuild.remoteAgents) return;
     try {
       await _refresh();
       listingFailed = false;
