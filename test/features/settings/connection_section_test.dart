@@ -3,12 +3,17 @@ import 'dart:async';
 import 'package:buzz/features/pairing/pairing_provider.dart';
 import 'package:buzz/features/settings/settings_page.dart';
 import 'package:buzz/shared/auth/auth.dart';
+import 'package:buzz/shared/hosted/builderlab_build.dart';
+import 'package:buzz/shared/identity_transfer/nsec_transfer.dart';
+import 'package:buzz/shared/security/sensitive_action_authorizer.dart';
 import 'package:buzz/shared/relay/relay.dart';
 import 'package:buzz/shared/theme/theme.dart';
 import 'package:buzz/shared/widgets/app_list_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:buzz/shared/theme/buzz_icons.dart';
 import 'package:nostr/nostr.dart' as nostr;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -377,6 +382,98 @@ void main() {
     expect(pairing.authorizationCalls, 1);
     expect(find.text('Identity recovery'), findsNothing);
   });
+
+  testWidgets(
+    'with key export off, Settings offers no way to take the key off the device',
+    (tester) async {
+      BuilderlabBuild.debugKeyExportOverride = false;
+      addTearDown(() => BuilderlabBuild.debugKeyExportOverride = null);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final authorizer = _CountingAuthorizer();
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      Future<void> openSettings({required bool wide}) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = wide
+            ? const Size(1000, 800)
+            : const Size(390, 1200);
+        addTearDown(tester.view.reset);
+        // A fresh tree, so the build setting is read again.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          WidgetHelpers.testable(
+            overrides: [
+              relayConfigProvider.overrideWith(_RelayConfigNotifier.new),
+              authProvider.overrideWith(_AuthNotifier.new),
+              sensitiveActionAuthorizerProvider.overrideWithValue(authorizer),
+              savedPrefsProvider.overrideWithValue(prefs),
+            ],
+            child: SettingsPage(
+              profileHeader: const SizedBox.shrink(),
+              identityRecoveryPageBuilder: (_) =>
+                  const Scaffold(body: Text('Identity recovery')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final community = Community(
+        id: 'community',
+        name: 'Test',
+        relayUrl: 'https://relay.test',
+        nsec: _RelayConfigNotifier.nsec,
+        pubkey: NsecTransfer.preview(_RelayConfigNotifier.nsec),
+        addedAt: DateTime.utc(2026),
+      );
+      var shared = 0;
+      Future<bool> exportFile() => NsecTransfer.exportCommunity(
+        community: community,
+        authorize: (biometricOnly) =>
+            authorizer.authorizeIdentityAction(biometricOnly: biometricOnly),
+        isCurrent: () => true,
+        share: (_) async {
+          shared++;
+          return true;
+        },
+      );
+      PairingNotifier pairing() => ProviderScope.containerOf(
+        tester.element(find.byType(SettingsPage)),
+      ).read(pairingProvider.notifier);
+
+      // Phone: the public key stays copyable, but neither export row shows.
+      await openSettings(wide: false);
+      expect(find.text('Copy public key (npub)'), findsOneWidget);
+      expect(find.text('Export private key'), findsNothing);
+      expect(find.text('Send identity to desktop'), findsNothing);
+      // A caller that reaches the export paths directly gets nothing.
+      expect(
+        await pairing().authorizeIdentityExport(community: community),
+        isFalse,
+      );
+      expect(await exportFile(), isFalse);
+      expect(authorizer.calls, 0);
+      expect(shared, 0);
+
+      // Wide: no Connection category leading to an empty page.
+      await openSettings(wide: true);
+      expect(find.text('Set status'), findsOneWidget);
+      expect(find.text('Connection'), findsNothing);
+
+      // Unset, both rows and both paths are back.
+      BuilderlabBuild.debugKeyExportOverride = null;
+      await openSettings(wide: true);
+      expect(find.text('Connection'), findsOneWidget);
+      await openSettings(wide: false);
+      expect(find.text('Export private key'), findsOneWidget);
+      expect(await exportFile(), isTrue);
+      expect(shared, 1);
+      await tester.tap(find.text('Send identity to desktop'));
+      await tester.pumpAndSettle();
+      expect(find.text('Identity recovery'), findsOneWidget);
+      expect(authorizer.calls, 2);
+    },
+  );
 }
 
 class _AuthNotifier extends AuthNotifier {
@@ -433,6 +530,25 @@ class _PairingNotifier extends PairingNotifier {
   void reset() {
     resetCalls++;
   }
+}
+
+class _CountingAuthorizer implements SensitiveActionAuthorizer {
+  int calls = 0;
+
+  @override
+  Future<DeviceAuthResult> authorizeIdentityAction({
+    required bool biometricOnly,
+  }) async {
+    calls++;
+    return DeviceAuthResult.success;
+  }
+
+  @override
+  Future<DeviceAuthResult> authorizeBiometricProtection() async =>
+      DeviceAuthResult.success;
+
+  @override
+  Future<List<BiometricType>> enrolledBiometrics() async => const [];
 }
 
 void _usePhoneViewport(WidgetTester tester) {

@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../hosted/account_identity_store.dart';
+import '../hosted/builderlab_build.dart';
 import '../community/community.dart';
 import '../security/sensitive_action_authorizer.dart';
 
@@ -28,12 +29,14 @@ abstract final class NsecTransfer {
   }
 
   /// Authorizes the selected community identity immediately before export.
+  /// A build with `BUZZ_KEY_EXPORT=false` never exports.
   static Future<bool> exportCommunity({
     required Community community,
     required Future<DeviceAuthResult> Function(bool biometricOnly) authorize,
     required bool Function() isCurrent,
     required Future<bool> Function(String nsec) share,
   }) async {
+    if (!BuilderlabBuild.keyExport) return false;
     final nsec = community.nsec;
     if (nsec == null || preview(nsec) != community.pubkey) {
       throw AccountIdentityFailure.mismatch;

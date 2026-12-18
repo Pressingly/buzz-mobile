@@ -90,6 +90,42 @@ void main() {
     }
   });
 
+  test('BUZZ_KEY_EXPORT defaults on and turns off only with false', () {
+    for (final (value, expected) in [
+      ('', true),
+      ('true', true),
+      ('false', false),
+    ]) {
+      for (final distribution in ['', 'internal']) {
+        final config = BuilderlabBuild.parse(
+          distribution: distribution,
+          url: distribution.isEmpty ? '' : 'https://id.example.org',
+          relays: distribution.isEmpty ? '' : 'buzz.example.org',
+          keyExport: value,
+        );
+        expect(config.keyExport, expected, reason: '$distribution "$value"');
+      }
+    }
+    for (final value in ['off', '0', 'False', ' false', 'server']) {
+      expect(
+        () => BuilderlabBuild.parse(
+          distribution: '',
+          url: '',
+          relays: '',
+          keyExport: value,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            'BUZZ_KEY_EXPORT must be true or false',
+          ),
+        ),
+        reason: value,
+      );
+    }
+  });
+
   test('BUZZ_REMOTE_AGENTS defaults on and turns off only with false', () {
     for (final (value, expected) in [
       ('', true),

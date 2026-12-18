@@ -24,6 +24,7 @@ import '../../shared/identity_transfer/nsec_export_sheet.dart';
 import '../../shared/clipboard_utils.dart';
 import '../../shared/diagnostics/diagnostic_reporter.dart';
 import '../../shared/widgets/confirmation_dialog.dart';
+import '../../shared/hosted/builderlab_build.dart';
 import '../../shared/hosted/hosted_environment.dart';
 import '../../shared/hosted/sign_out.dart';
 import '../../shared/push/push_bridge.dart';
@@ -117,12 +118,14 @@ class SettingsPage extends HookConsumerWidget {
       if (_notificationsVisible(ref))
         ('Notifications', const _NotificationsSection()),
       if (_extensionsVisible(ref)) ('Extensions', const _ExtensionsSection()),
-      (
-        'Connection',
-        _ConnectionSection(
-          identityRecoveryPageBuilder: identityRecoveryPageBuilder,
+      // Connection holds only the key export rows.
+      if (BuilderlabBuild.keyExport)
+        (
+          'Connection',
+          _ConnectionSection(
+            identityRecoveryPageBuilder: identityRecoveryPageBuilder,
+          ),
         ),
-      ),
       if (HostedEnvironment.enabled)
         ('Account', const _BuilderlabAccountSection()),
     ];
@@ -265,9 +268,11 @@ class SettingsPage extends HookConsumerWidget {
                     const _NotificationsSection(),
                     if (_extensionsVisible(ref))
                       const _ExtensionsSection(label: 'Extensions'),
-                    _ConnectionSection(
-                      identityRecoveryPageBuilder: identityRecoveryPageBuilder,
-                    ),
+                    if (BuilderlabBuild.keyExport)
+                      _ConnectionSection(
+                        identityRecoveryPageBuilder:
+                            identityRecoveryPageBuilder,
+                      ),
                   ],
                   if (!wide && HostedEnvironment.enabled)
                     const _BuilderlabAccountSection(),
