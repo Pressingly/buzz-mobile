@@ -4,6 +4,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/auth/auth.dart';
+import '../../shared/hosted/builderlab_build.dart';
 import '../../shared/hosted/device_identity_source.dart';
 import '../../shared/hosted/hosted_relay_auth.dart';
 import '../../shared/relay/relay_provider.dart';
@@ -324,7 +325,10 @@ class SelfHostedEntrySheet extends HookConsumerWidget {
             onPressed: busy.value ? null : () => select(create: true),
             child: const Text('Create an identity and join'),
           ),
-        if (saved.isEmpty && choices.data?.complete == true)
+        // Points at Settings' export row, which this build may not have.
+        if (saved.isEmpty &&
+            choices.data?.complete == true &&
+            BuilderlabBuild.keyExport)
           const Text(
             'Export a backup in Settings after joining. This device will hold your only copy until you back it up.',
           ),

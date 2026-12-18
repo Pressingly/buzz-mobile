@@ -10,6 +10,7 @@ import 'package:nostr/nostr.dart' as nostr;
 import '../../shared/auth/auth.dart';
 import '../../shared/hosted/hosted_flow_provider.dart';
 import '../../shared/hosted/account_identity_store.dart';
+import '../../shared/hosted/builderlab_build.dart';
 import '../../shared/hosted/hosted_environment.dart';
 import '../../shared/hosted/organization_environment.dart';
 import '../../shared/community/paired_community_landing.dart';
@@ -99,7 +100,10 @@ class PairingNotifier extends Notifier<PairingState> {
     return _pairLegacy(trimmed);
   }
 
+  /// Authorizes sending [community]'s key to Buzz Desktop. A build with
+  /// `BUZZ_KEY_EXPORT=false` never authorizes, so no key is ever sent.
   Future<bool> authorizeIdentityExport({required Community community}) async {
+    if (!BuilderlabBuild.keyExport) return false;
     if (state.authorizationInProgress) return false;
 
     final biometricOnly =
