@@ -126,6 +126,46 @@ void main() {
     }
   });
 
+  test('BUZZ_PRIVATE_SIGN_IN defaults off and turns on only with true', () {
+    for (final (value, expected) in [
+      ('', false),
+      ('false', false),
+      ('true', true),
+    ]) {
+      for (final distribution in ['', 'internal']) {
+        final config = BuilderlabBuild.parse(
+          distribution: distribution,
+          url: distribution.isEmpty ? '' : 'https://id.example.org',
+          relays: distribution.isEmpty ? '' : 'buzz.example.org',
+          privateSignIn: value,
+        );
+        expect(
+          config.privateSignIn,
+          expected,
+          reason: '$distribution "$value"',
+        );
+      }
+    }
+    for (final value in ['on', '1', 'True', ' true']) {
+      expect(
+        () => BuilderlabBuild.parse(
+          distribution: '',
+          url: '',
+          relays: '',
+          privateSignIn: value,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            'BUZZ_PRIVATE_SIGN_IN must be true or false',
+          ),
+        ),
+        reason: value,
+      );
+    }
+  });
+
   test('BUZZ_REMOTE_AGENTS defaults on and turns off only with false', () {
     for (final (value, expected) in [
       ('', true),

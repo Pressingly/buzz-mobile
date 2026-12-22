@@ -173,6 +173,8 @@ class BuilderlabAccountClient {
   // The session that last signed out, in memory only, so push-stop requests
   // already pending can still reach their relays for a short while.
   ({String credential, DateTime until})? _signedOut;
+  // The signed-out credential [revokeSignedOutSession] last took on.
+  String? _revoking;
   final _queue = SerialQueue();
   // Session storage changes, kept apart from [_queue] so signing out never
   // waits behind a pending account request.
@@ -587,6 +589,39 @@ class BuilderlabAccountClient {
     if (_disposed) return Future.error(AccountFailure.unavailable);
     _sessionEpoch++;
     return _storageQueue.run(_clear);
+  }
+
+  /// Asks the server to end the session [clearLocalSession] signed out, so no
+  /// copy of its credential still works. Best effort: one attempt that never
+  /// throws or records a failure, so sign-out must not wait for it. It is sent
+  /// once [after] completes, or when [pushStopWindow] ends, because the push
+  /// stops that follow a sign-out still authenticate with that session.
+  Future<void> revokeSignedOutSession({Future<void> Function()? after}) async {
+    final credential = _signedOut?.credential;
+    if (credential == null || credential == _revoking) return;
+    _revoking = credential;
+    try {
+      await after?.call().timeout(pushStopWindow);
+    } catch (_) {
+      // Unknown or overdue push stops don't keep the session alive.
+    }
+    if (_signedOut?.credential == credential) _signedOut = null;
+    if (_disposed) return;
+    try {
+      // The server answers with a redirect, which is not followed.
+      final response = await boundedHttpResponse(
+        _http,
+        http.Request(
+          'POST',
+          accountOrigin.replace(path: '$_prefix/v1/auth/logout'),
+        )..headers['X-BB-Session-Credential'] = credential,
+      );
+      debugPrint(
+        'Builderlab ${accountOrigin.host} logout: HTTP ${response.statusCode}',
+      );
+    } catch (_) {
+      debugPrint('Builderlab ${accountOrigin.host} logout: no answer');
+    }
   }
 
   /// Ends a session a request found rejected, unless a sign-out already did.

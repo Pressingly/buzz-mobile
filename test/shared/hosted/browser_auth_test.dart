@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:buzz/shared/hosted/browser_auth.dart';
+import 'package:buzz/shared/hosted/builderlab_build.dart';
 import 'package:buzz/shared/hosted/hosted_environment.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
@@ -218,6 +219,13 @@ void main() {
         BrowserAuth.callback,
       );
       expect(failures, isEmpty);
+
+      // Only a private sign-in build keeps the browser's own session out.
+      expect(arguments, isNot(contains('ephemeral')));
+      BuilderlabBuild.debugPrivateSignInOverride = true;
+      addTearDown(() => BuilderlabBuild.debugPrivateSignInOverride = null);
+      await signIn(BrowserAuth());
+      expect((starts().single.arguments as Map)['ephemeral'], 'true');
     } else {
       expect(starts(), isEmpty);
       expect(failures, [BrowserAuthFailure.unavailable]);
