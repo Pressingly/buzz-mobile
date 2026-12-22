@@ -48,6 +48,16 @@ paths refuse to run. The public key stays copyable; importing a key and the
 encrypted backup to the build's own Builderlab are unchanged. Unset or `true` keeps export; any other value is a
 configuration error, reported on launch like the other settings.
 
+`BUZZ_PRIVATE_SIGN_IN=true` opens sign-in in a private browser tab that shares
+no session with the browser, so every sign-in asks which account to use.
+Without it, a sign-in server that keeps a browser session signs the same
+account back in after signing out of the app. People signed in to the server in
+their browser have to sign in again in the app. On Android it needs a browser
+with ephemeral Custom Tabs (Chrome 137 or later); others keep reusing their
+session. iOS release builds don't apply it yet. Unset or `false` reuses the
+browser's session; any other value is a configuration error, reported on launch
+like the other settings.
+
 A public build signs in with Builderlab's web account setup, and requires it for
 communities under `BUZZ_BUILDERLAB_RELAYS`, which also places new communities
 under the first domain. QR pairing and other communities stay available.
