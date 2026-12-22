@@ -53,10 +53,7 @@ final class BuzzBrowserAuthBridge: NSObject, ASWebAuthenticationPresentationCont
         }
       }
       session.presentationContextProvider = self
-      session.prefersEphemeralWebBrowserSession = false
-      #if DEBUG
       session.prefersEphemeralWebBrowserSession = args["ephemeral"] == "true"
-      #endif
       self.session = session
       self.startWhenActive(attemptID)
 

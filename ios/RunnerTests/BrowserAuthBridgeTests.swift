@@ -153,6 +153,24 @@ final class BrowserAuthBridgeTests: XCTestCase {
     }
   }
 
+  /// Dart sends `ephemeral` for BUZZ_PRIVATE_SIGN_IN builds, release included.
+  @MainActor
+  func testPrivateSignInSharesNoBrowserSession() {
+    let messenger = BrowserAuthTestMessenger()
+    var isPrivate: [Bool] = []
+    let bridge = BuzzBrowserAuthBridge(messenger: messenger, dartDefines: "",
+      isActive: { true },
+      startSession: { isPrivate.append($0.prefersEphemeralWebBrowserSession); return true })
+    defer { withExtendedLifetime(bridge) {} }
+    for extra in [[:], ["ephemeral": "true"]] {
+      messenger.invoke("start", arguments: [
+        "url": "https://app.builderlab.xyz/auth/native", "callbackScheme": "com.example.app",
+      ].merging(extra) { $1 }) { _ in }
+      messenger.invoke("cancel", arguments: [:]) { _ in }
+    }
+    XCTAssertEqual(isPrivate, [false, true])
+  }
+
   /// Flutter always passes its own version defines, so an empty value means
   /// Info.plist no longer carries the build's configuration.
   func testAppCarriesItsDartDefines() {

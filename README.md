@@ -57,9 +57,8 @@ Without it, a sign-in server that keeps a browser session signs the same
 account back in after signing out of the app. People signed in to the server in
 their browser have to sign in again in the app. On Android it needs a browser
 with ephemeral Custom Tabs (Chrome 137 or later); others keep reusing their
-session. iOS release builds don't apply it yet. Unset or `false` reuses the
-browser's session; any other value is a configuration error, reported on launch
-like the other settings.
+session. Unset or `false` reuses the browser's session; any other value is a
+configuration error, reported on launch like the other settings.
 
 A public build signs in with Builderlab's web account setup, and requires it for
 communities under `BUZZ_BUILDERLAB_RELAYS`, which also places new communities
