@@ -22,10 +22,13 @@ flutter run \
   [public build](CONTEXT.md#public-build) and
   [internal build](CONTEXT.md#internal-build), and
   [ADR 0001](docs/adr/0001-internal-and-public-mobile-builds.md).
-- `BUZZ_BUILDERLAB_URL`: the build's Builderlab HTTPS origin. On iOS, sign-in
-  currently opens only Builderlab's own hosts (`app.builderlab.xyz`, or a
-  `<tenant>.builderlab.xyz` organization) and their staging equivalents; the
-  native browser bridge refuses any other origin.
+- `BUZZ_BUILDERLAB_URL`: the build's Builderlab HTTPS origin. On iOS, the native
+  sign-in browser of an internal build opens only this host's
+  `/api/goose/v1/auth/login` page. In other builds it opens only Builderlab's
+  own hosts (`app.builderlab.xyz`, or a `<tenant>.builderlab.xyz` organization)
+  and their staging equivalents. It reads the setting from the app's
+  `Info.plist`, which carries every `--dart-define` of the build, so never pass
+  a secret as one.
 - `BUZZ_BUILDERLAB_RELAYS`: comma-separated DNS domains whose relays use that
   Builderlab's session. Entries match the domain itself and its subdomains,
   case-insensitively. Use DNS names, not URLs or wildcards.
@@ -54,9 +57,8 @@ Without it, a sign-in server that keeps a browser session signs the same
 account back in after signing out of the app. People signed in to the server in
 their browser have to sign in again in the app. On Android it needs a browser
 with ephemeral Custom Tabs (Chrome 137 or later); others keep reusing their
-session. iOS release builds don't apply it yet. Unset or `false` reuses the
-browser's session; any other value is a configuration error, reported on launch
-like the other settings.
+session. Unset or `false` reuses the browser's session; any other value is a
+configuration error, reported on launch like the other settings.
 
 A public build signs in with Builderlab's web account setup, and requires it for
 communities under `BUZZ_BUILDERLAB_RELAYS`, which also places new communities
