@@ -16,9 +16,11 @@ final class BuzzBrowserAuthBridge: NSObject, ASWebAuthenticationPresentationCont
 
   init(
     messenger: FlutterBinaryMessenger,
+    dartDefines: String = BuzzBrowserAuthBridge.bundledDartDefines,
     isActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active },
     startSession: @escaping (ASWebAuthenticationSession) -> Bool = { $0.start() }
   ) {
+    let internalHost = Self.internalLoginHost(dartDefines: dartDefines)
     self.isActive = isActive
     self.startSession = startSession
     channel = FlutterMethodChannel(name: "buzz/browser_auth", binaryMessenger: messenger)
@@ -38,7 +40,7 @@ final class BuzzBrowserAuthBridge: NSObject, ASWebAuthenticationPresentationCont
         let args = call.arguments as? [String: String],
         let raw = args["url"], let url = URL(string: raw),
         let callbackScheme = args["callbackScheme"], !callbackScheme.isEmpty,
-        Self.allowsLogin(url)
+        Self.allowsLogin(url, internalHost: internalHost)
       else { result(FlutterError(code: "unavailable", message: nil, details: nil)); return }
       self.pending = result
       let attemptID = UUID()
@@ -61,12 +63,36 @@ final class BuzzBrowserAuthBridge: NSObject, ASWebAuthenticationPresentationCont
     }
   }
 
-  /// Builderlab login pages only: the public account's `/auth/native`, and a
-  /// tenant's CLI login on its own host for organization sign-in.
-  static func allowsLogin(_ url: URL) -> Bool {
+  /// The `--dart-define`s this app was built with, as Flutter encodes them:
+  /// comma-separated base64 `NAME=value`. They come from the signed
+  /// Info.plist, so a channel caller cannot choose them.
+  static let bundledDartDefines =
+    Bundle.main.object(forInfoDictionaryKey: "BuzzDartDefines") as? String ?? ""
+
+  /// The host of an internal build's `BUZZ_BUILDERLAB_URL`, or nil for other
+  /// builds. Empty, which matches no URL, if that build names no usable host.
+  static func internalLoginHost(dartDefines: String) -> String? {
+    let defines = dartDefines.split(separator: ",").compactMap { encoded in
+      Data(base64Encoded: String(encoded)).map { String(decoding: $0, as: UTF8.self) }
+    }
+    // A repeated define's last value wins, as in Dart.
+    func value(_ name: String) -> String? {
+      defines.last { $0.hasPrefix("\(name)=") }.map { String($0.dropFirst(name.count + 1)) }
+    }
+    guard value("BUZZ_DISTRIBUTION") == "internal" else { return nil }
+    return value("BUZZ_BUILDERLAB_URL").flatMap { URL(string: $0)?.host?.lowercased() } ?? ""
+  }
+
+  /// An internal build opens only its own Builderlab's CLI login. Other builds
+  /// open Builderlab login pages only: the public account's `/auth/native`, and
+  /// a tenant's CLI login on its own host for organization sign-in.
+  static func allowsLogin(_ url: URL, internalHost: String? = nil) -> Bool {
     guard url.scheme == "https", let host = url.host?.lowercased(),
       url.user == nil, url.password == nil, url.port == nil, url.fragment == nil
     else { return false }
+    if let internalHost {
+      return !host.isEmpty && host == internalHost && url.path == "/api/goose/v1/auth/login"
+    }
     let publicHosts = ["app.builderlab.xyz", "app.builderlabstaging.xyz"]
     if publicHosts.contains(host) { return url.path == "/auth/native" }
     let tenant = ["builderlab.xyz", "builderlabstaging.xyz"].contains { domain in

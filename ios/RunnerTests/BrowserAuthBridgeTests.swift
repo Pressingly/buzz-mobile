@@ -9,7 +9,7 @@ final class BrowserAuthBridgeTests: XCTestCase {
     let messenger = BrowserAuthTestMessenger()
     var active = false
     var starts = 0
-    let bridge = BuzzBrowserAuthBridge(messenger: messenger, isActive: { active },
+    let bridge = BuzzBrowserAuthBridge(messenger: messenger, dartDefines: "", isActive: { active },
       startSession: { _ in starts += 1; return true })
     defer { withExtendedLifetime(bridge) {} }
     let arguments = [
@@ -50,7 +50,7 @@ final class BrowserAuthBridgeTests: XCTestCase {
   func testStartWithoutCallbackSchemeIsUnavailable() {
     let messenger = BrowserAuthTestMessenger()
     var starts = 0
-    let bridge = BuzzBrowserAuthBridge(messenger: messenger, isActive: { true },
+    let bridge = BuzzBrowserAuthBridge(messenger: messenger, dartDefines: "", isActive: { true },
       startSession: { _ in starts += 1; return true })
     defer { withExtendedLifetime(bridge) {} }
     var results: [String] = []
@@ -90,6 +90,73 @@ final class BrowserAuthBridgeTests: XCTestCase {
     ] {
       XCTAssertFalse(BuzzBrowserAuthBridge.allowsLogin(URL(string: refused)!), refused)
     }
+  }
+
+  /// Drives `start` through the channel, so the build's configuration, and
+  /// nothing the caller sends, decides which login page opens.
+  @MainActor
+  func testSignInHostFollowsBuildConfiguration() {
+    let ownHost = "https://id.example.org/api/goose/v1/auth/login"
+    let publicLogin = "https://app.builderlab.xyz/auth/native"
+    let tenantLogin = "https://example-org.builderlab.xyz/api/goose/v1/auth/login"
+    let internalBuild = [
+      "FLUTTER_VERSION=1.2.3", "BUZZ_DISTRIBUTION=internal",
+      "BUZZ_BUILDERLAB_URL=https://id.example.org",
+    ]
+    let builds: [(defines: [String], allowed: [String], refused: [String])] = [
+      (internalBuild,
+        ["\(ownHost)?type=cli&state=s", "https://ID.example.org/api/goose/v1/auth/login"],
+        [
+          "https://evilid.example.org/api/goose/v1/auth/login",
+          "https://id.example.org.example.com/api/goose/v1/auth/login",
+          "https://a.id.example.org/api/goose/v1/auth/login",
+          "https://example.org/api/goose/v1/auth/login",
+          "http://id.example.org/api/goose/v1/auth/login",
+          "https://id.example.org:8443/api/goose/v1/auth/login",
+          "https://user@id.example.org/api/goose/v1/auth/login",
+          "\(ownHost)#fragment",
+          "https://id.example.org/auth/native",
+          "https://id.example.org/api/goose/v1/auth/me",
+          "https://id.example.org/",
+          publicLogin, tenantLogin,
+        ]),
+      (["BUZZ_DISTRIBUTION=internal", "BUZZ_BUILDERLAB_URL=https://example-org.builderlab.xyz"],
+        [tenantLogin],
+        [ownHost, "https://other-org.builderlab.xyz/api/goose/v1/auth/login"]),
+      // A repeated define's last value wins, as in Dart.
+      (internalBuild + ["BUZZ_BUILDERLAB_URL=https://login.example.com"],
+        ["https://login.example.com/api/goose/v1/auth/login"], [ownHost]),
+      (["BUZZ_DISTRIBUTION=internal", "BUZZ_BUILDERLAB_URL="], [], [ownHost, publicLogin]),
+      (["BUZZ_DISTRIBUTION=public", "BUZZ_BUILDERLAB_URL=https://id.example.org"],
+        [publicLogin, tenantLogin], [ownHost]),
+      ([], [publicLogin, tenantLogin], [ownHost]),
+    ]
+    for build in builds {
+      let messenger = BrowserAuthTestMessenger()
+      var starts = 0
+      let bridge = BuzzBrowserAuthBridge(messenger: messenger,
+        dartDefines: build.defines.map { Data($0.utf8).base64EncodedString() }
+          .joined(separator: ","),
+        isActive: { true }, startSession: { _ in starts += 1; return true })
+      defer { withExtendedLifetime(bridge) {} }
+      for (urls, opens) in [(build.allowed, 1), (build.refused, 0)] {
+        for url in urls {
+          starts = 0
+          messenger.invoke("start", arguments: [
+            "url": url, "callbackScheme": "com.example.app",
+            "dartDefines": "BUZZ_BUILDERLAB_URL=\(url)",
+          ]) { _ in }
+          XCTAssertEqual(starts, opens, "\(url) with \(build.defines)")
+          messenger.invoke("cancel", arguments: [:]) { _ in }
+        }
+      }
+    }
+  }
+
+  /// Flutter always passes its own version defines, so an empty value means
+  /// Info.plist no longer carries the build's configuration.
+  func testAppCarriesItsDartDefines() {
+    XCTAssertFalse(BuzzBrowserAuthBridge.bundledDartDefines.isEmpty)
   }
 }
 
