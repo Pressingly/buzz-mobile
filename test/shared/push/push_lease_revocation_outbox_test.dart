@@ -394,7 +394,10 @@ void main() {
         await release.future;
       },
     );
+    await outbox.whenEmpty();
     await outbox.enqueue(_record(keys: keys, clock: clock));
+    var empty = false;
+    unawaited(outbox.whenEmpty().then((_) => empty = true));
 
     final startup = outbox.start();
     await started.future;
@@ -403,8 +406,12 @@ void main() {
 
     expect(calls, 1);
     expect(identical(reconnect, resume), isTrue);
+    await pumpEventQueue();
+    expect(empty, isFalse);
     release.complete();
     await Future.wait([startup, reconnect, resume]);
+    await pumpEventQueue();
+    expect(empty, isTrue);
     expect(calls, 1);
     expect(await storage.loadAll(), isEmpty);
   });

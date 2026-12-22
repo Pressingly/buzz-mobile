@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../push/push_lease_revocation_outbox.dart';
 import '../relay/relay_provider.dart';
 import '../relay/relay_session.dart';
 import 'browser_auth.dart';
@@ -27,6 +28,8 @@ final organizationSignInProvider = Provider<OrganizationSignIn?>((ref) {
         await ref.read(relaySessionProvider.notifier).reconnect();
       }
     },
+    pushStopsDone: () =>
+        ref.read(buzzPushLeaseRevocationOutboxProvider).whenEmpty(),
   );
   ref.onDispose(signIn.dispose);
   unawaited(signIn.initialize());
@@ -38,11 +41,16 @@ class OrganizationSignIn extends ChangeNotifier {
     required this.account,
     required this.browser,
     required this.reconnect,
+    this.pushStopsDone,
   });
 
   final BuilderlabAccountClient account;
   final BrowserAuth browser;
   final Future<void> Function() reconnect;
+
+  /// Completes once no removed community's push lease still has to be stopped
+  /// with the signed-out session.
+  final Future<void> Function()? pushStopsDone;
 
   OrganizationSessionStatus status = OrganizationSessionStatus.checking;
 
@@ -140,6 +148,7 @@ class OrganizationSignIn extends ChangeNotifier {
         return;
       }
       _retiring = false;
+      unawaited(account.revokeSignedOutSession(after: pushStopsDone));
       if (_disposed || attempt != _attempt) return;
     }
     try {
@@ -162,6 +171,7 @@ class OrganizationSignIn extends ChangeNotifier {
     try {
       await account.clearLocalSession();
       _retiring = false;
+      unawaited(account.revokeSignedOutSession(after: pushStopsDone));
     } on AccountFailure catch (error) {
       _retiring = true;
       if (attempt != _attempt) return;

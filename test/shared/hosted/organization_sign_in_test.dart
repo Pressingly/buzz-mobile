@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:buzz/shared/hosted/browser_auth.dart';
 import 'package:buzz/shared/hosted/builderlab_account.dart';
 import 'package:buzz/shared/hosted/organization_sign_in.dart';
@@ -320,6 +321,131 @@ void main() {
     expect(signIn.failure, isNull);
     expect(account.account?.subject, 'member');
     signIn.dispose();
+  });
+
+  test('signing out ends the server session once push stops are done, and '
+      'never waits for it', () async {
+    final logins = <Uri>[];
+    final logouts = <http.BaseRequest>[];
+    final answers = <Completer<http.Response>>[];
+    var pushStops = Completer<void>();
+    var sessions = 0;
+    final signIn = OrganizationSignIn(
+      account: BuilderlabAccountClient(
+        accountOrigin: organization,
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/v1/auth/logout')) {
+            logouts.add(request);
+            answers.add(Completer());
+            return answers.last.future;
+          }
+          if (request.url.path.endsWith('/v1/auth/login/exchange')) {
+            return http.Response(
+              jsonEncode({
+                'session_credential': 'org-secret-${++sessions}',
+                'expires_at': expiry.toIso8601String(),
+              }),
+              200,
+            );
+          }
+          return me();
+        }),
+      ),
+      browser: BrowserAuth(
+        origin: organization,
+        openBrowser: (uri) async {
+          logins.add(uri);
+          return null;
+        },
+      ),
+      reconnect: () async {},
+      pushStopsDone: () => pushStops.future,
+    );
+    final account = signIn.account;
+    Future<void> enter() async {
+      await signIn.signIn();
+      await signIn.browser.receive(callback(logins.last, 'code'));
+      await pumpEventQueue();
+      expect(signIn.status, OrganizationSessionStatus.signedIn);
+    }
+
+    // Signed out with nothing saved, as every launch of the landing does.
+    await signIn.initialize();
+    await signIn.signOut();
+    await pumpEventQueue();
+    expect(logouts, isEmpty);
+
+    // Removed communities still need the old session to stop their pushes.
+    await enter();
+    await signIn.signOut();
+    await signIn.signOut();
+    await pumpEventQueue();
+    expect(signIn.status, OrganizationSessionStatus.signedOut);
+    expect(logouts, isEmpty);
+
+    // Signing in again meanwhile leaves the old session to be ended alone.
+    await enter();
+    pushStops.complete();
+    await pumpEventQueue();
+    final logout = logouts.single;
+    expect(logout.method, 'POST');
+    expect(logout.url, organization.resolve('/api/goose/v1/auth/logout'));
+    expect(logout.headers['X-BB-Session-Credential'], 'org-secret-1');
+    expect(logout.followRedirects, isFalse);
+    expect(signIn.status, OrganizationSessionStatus.signedIn);
+
+    // Neither a server without the route nor an unreachable one is a failure.
+    answers.last.complete(http.Response('{}', 404));
+    await signIn.signOut();
+    await pumpEventQueue();
+    expect(logouts.last.headers['X-BB-Session-Credential'], 'org-secret-2');
+    answers.last.completeError(http.ClientException('offline'));
+    await pumpEventQueue();
+    expect(logouts, hasLength(2));
+    expect(signIn.status, OrganizationSessionStatus.signedOut);
+    expect(signIn.failure, isNull);
+    expect(account.lastRejectedRequest, isNull);
+    expect(account.lastUnavailableCause, isNull);
+
+    // Choosing another account ends the replaced session too.
+    await enter();
+    await signIn.changeAccount();
+    await pumpEventQueue();
+    expect(logouts.last.headers['X-BB-Session-Credential'], 'org-secret-3');
+    signIn.dispose();
+  });
+
+  test('a push stop that never finishes cannot keep the server session', () {
+    FlutterSecureStorage.setMockInitialValues({
+      orgSessionKey: jsonEncode({
+        'origin': organization.toString(),
+        'credential': 'org-secret',
+        'subject': 'member',
+        'expires_at': expiry.toIso8601String(),
+      }),
+    });
+    fakeAsync((async) {
+      final sent = <String>[];
+      final account = BuilderlabAccountClient(
+        accountOrigin: organization,
+        httpClient: MockClient((request) async {
+          sent.add(request.url.path);
+          return http.Response('{}', 200);
+        }),
+      );
+      unawaited(account.clearLocalSession());
+      async.flushMicrotasks();
+      unawaited(
+        account.revokeSignedOutSession(after: () => Completer<void>().future),
+      );
+      async.elapse(
+        BuilderlabAccountClient.pushStopWindow - const Duration(seconds: 1),
+      );
+      expect(sent, isEmpty);
+      async.elapse(const Duration(seconds: 1));
+      expect(sent, ['/api/goose/v1/auth/logout']);
+      account.dispose();
+    });
   });
 
   test(
