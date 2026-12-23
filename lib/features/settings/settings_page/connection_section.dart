@@ -1,5 +1,11 @@
 part of '../settings_page.dart';
 
+bool _showsPublicKey(RelayConfig config) {
+  final relay = Uri.parse(config.baseUrl);
+  return !OrganizationEnvironment.protects(relay) &&
+      !HostedEnvironment.requiresAuth(relay.host);
+}
+
 class _ConnectionSection extends ConsumerWidget {
   const _ConnectionSection({required this.identityRecoveryPageBuilder});
 
@@ -10,77 +16,84 @@ class _ConnectionSection extends ConsumerWidget {
     final config = ref.watch(relayConfigProvider);
     final authState = ref.watch(authProvider).value;
     final nsec = config.nsec;
-    final community = authState?.community;
+    // Only the export rows use the community.
+    final community = BuilderlabBuild.keyExport ? authState?.community : null;
 
-    if (nsec == null || nsec.isEmpty || community == null) {
+    if (nsec == null || nsec.isEmpty) {
       return const SizedBox.shrink();
     }
+
+    final showPublicKey = _showsPublicKey(config);
+    if (!showPublicKey && community == null) return const SizedBox.shrink();
 
     return AppListCard(
       verticalPadding: Grid.twelve,
       dividerIndent: Grid.xs,
       children: [
-        AppListRow(
-          title: 'Export private key',
-          subtitle: 'Save an nsec backup of this community identity',
-          trailing: const _RowChevron(),
-          onTap: () => showNsecExportSheet(
-            context,
-            community: community,
-            isCurrent: () {
-              if (!context.mounted) return false;
-              final current = ref.read(authProvider).value?.community;
-              return current?.id == community.id &&
-                  current?.nsec == community.nsec &&
-                  current?.sensitiveActionPolicy ==
-                      community.sensitiveActionPolicy;
-            },
-          ),
-        ),
-        AppListRow(
-          title: 'Send identity to desktop',
-          subtitle: 'Scan a recovery code shown by Buzz Desktop',
-          trailing: const _RowChevron(),
-          onTap: () async {
-            final pairing = ref.read(pairingProvider.notifier);
-            final authorized = await pairing.authorizeIdentityExport(
+        if (showPublicKey) _IdentityRow(nsec: nsec),
+        if (community != null)
+          AppListRow(
+            title: 'Export private key',
+            subtitle: 'Save an nsec backup of this community identity',
+            trailing: const _RowChevron(),
+            onTap: () => showNsecExportSheet(
+              context,
               community: community,
-            );
-            if (!authorized) {
-              if (!context.mounted) return;
-              final message = ref.read(pairingProvider).errorMessage;
-              if (message != null) {
-                ScaffoldMessenger.of(context).showFeedbackSnackBar(
-                  SnackBar(content: Text(message)),
-                  kind: ToastKind.error,
-                );
-              }
-              return;
-            }
-
-            try {
-              if (!context.mounted) return;
-              final resumed = await _waitForResumedFrame();
-              if (!resumed) {
-                if (context.mounted) {
+              isCurrent: () {
+                if (!context.mounted) return false;
+                final current = ref.read(authProvider).value?.community;
+                return current?.id == community.id &&
+                    current?.nsec == community.nsec &&
+                    current?.sensitiveActionPolicy ==
+                        community.sensitiveActionPolicy;
+              },
+            ),
+          ),
+        if (community != null)
+          AppListRow(
+            title: 'Send identity to desktop',
+            subtitle: 'Scan a recovery code shown by Buzz Desktop',
+            trailing: const _RowChevron(),
+            onTap: () async {
+              final pairing = ref.read(pairingProvider.notifier);
+              final authorized = await pairing.authorizeIdentityExport(
+                community: community,
+              );
+              if (!authorized) {
+                if (!context.mounted) return;
+                final message = ref.read(pairingProvider).errorMessage;
+                if (message != null) {
                   ScaffoldMessenger.of(context).showFeedbackSnackBar(
-                    const SnackBar(
-                      content: Text('Couldn’t resume Buzz. Try again.'),
-                    ),
+                    SnackBar(content: Text(message)),
                     kind: ToastKind.error,
                   );
                 }
                 return;
               }
-              if (!context.mounted) return;
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: identityRecoveryPageBuilder),
-              );
-            } finally {
-              pairing.reset();
-            }
-          },
-        ),
+
+              try {
+                if (!context.mounted) return;
+                final resumed = await _waitForResumedFrame();
+                if (!resumed) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showFeedbackSnackBar(
+                      const SnackBar(
+                        content: Text('Couldn’t resume Buzz. Try again.'),
+                      ),
+                      kind: ToastKind.error,
+                    );
+                  }
+                  return;
+                }
+                if (!context.mounted) return;
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: identityRecoveryPageBuilder),
+                );
+              } finally {
+                pairing.reset();
+              }
+            },
+          ),
       ],
     );
   }

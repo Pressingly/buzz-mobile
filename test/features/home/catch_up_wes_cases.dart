@@ -117,34 +117,51 @@ void _wesRegressionTests() {
       );
     });
   }
-  testWidgets(
-    'summary jump reaches Solo after twelve variable-height mentions',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 844));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await _openHome(
-        tester,
-        inbox: buildInboxItems([
-          for (var i = 0; i < 12; i++)
-            feedMessage(
-              'mention-$i',
-              List.filled(i % 4 * 5 + 1, 'mention $i').join('\n'),
-            ),
-        ]),
-      );
-      await tester.tap(find.text('1 Solo update'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Update in Walkthrough prep').hitTestable(),
-        findsOneWidget,
-      );
-    },
-  );
+  testWidgets('Solo card follows twelve variable-height mentions', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await _openHome(
+      tester,
+      inbox: buildInboxItems([
+        for (var i = 0; i < 13; i++)
+          feedMessage(
+            'mention-$i',
+            List.filled(i % 4 * 5 + 1, 'mention $i').join('\n'),
+            at: 120 - i,
+          ),
+      ]),
+    );
+    // Swiping the first card promotes the next one out of the list.
+    final second = find.byKey(const ValueKey('mention-1'));
+    Finder control(String label) =>
+        find.descendant(of: second, matching: find.text(label));
+    await Scrollable.ensureVisible(
+      tester.element(control('See more')),
+      alignment: .8,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(control('See more'));
+    await tester.pumpAndSettle();
+    expect(control('Show less'), findsOneWidget);
+    await tester.drag(find.text('mention 0'), const Offset(-340, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('mention 0'), findsNothing);
+    expect(control('Show less'), findsOneWidget);
+    await _scrollToCard(tester, 'Solo');
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Update in Walkthrough prep').hitTestable(),
+      findsOneWidget,
+    );
+  });
   testWidgets('group DM shows the participant cluster and each sender byline', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(320, 960));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 960);
+    addTearDown(tester.view.reset);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final reactions = _Reactions();
@@ -181,9 +198,20 @@ void _wesRegressionTests() {
     expect(
       find.descendant(
         of: card,
-        matching: find.byKey(const ValueKey('typing-avatar-cluster')),
+        matching: find.byKey(const ValueKey('inbox-dm-avatars')),
       ),
       findsOneWidget,
+    );
+    final cluster = find.byKey(const ValueKey('inbox-dm-avatars'));
+    final peers = find.descendant(
+      of: cluster,
+      matching: find.byType(AvatarImage),
+    );
+    expect(peers, findsNWidgets(2));
+    expect(tester.getSize(peers.first).width, 37);
+    expect(
+      tester.getBottomLeft(find.text('See all messages')).dy,
+      lessThan(tester.getTopLeft(find.text('Earlier note 2')).dy),
     );
     expect(find.text('2 other replies'), findsNothing);
     expect(find.text('Earlier note 0'), findsNothing);
@@ -199,18 +227,13 @@ void _wesRegressionTests() {
       findsOneWidget,
     );
     expect(find.text('Previous'), findsNothing);
-    await tester.scrollUntilVisible(
-      find.descendant(of: card, matching: find.byTooltip('React with emoji')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    final react = find.descendant(
-      of: card,
-      matching: find.byTooltip('React with emoji'),
-    );
-    await Scrollable.ensureVisible(tester.element(react), alignment: .5);
+    expect(find.byTooltip('React with emoji'), findsNothing);
+    final target = find.text('Earlier note 2');
+    await Scrollable.ensureVisible(tester.element(target), alignment: .5);
     await tester.pumpAndSettle();
-    await tester.tap(react);
+    await tester.longPress(target);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('quick-reaction-more')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     tester
@@ -218,7 +241,8 @@ void _wesRegressionTests() {
         .onSelect('👍');
     await tester.pump();
     await tester.pumpAndSettle();
-    expect(reactions.target, 'DM');
+    expect(reactions.target, 'older-2');
+    expect(reactions.channel, 'DM');
     final state = ProviderScope.containerOf(tester.element(card));
     final visible = find.text('Earlier note 2');
     await Scrollable.ensureVisible(tester.element(visible), alignment: .5);
@@ -292,10 +316,7 @@ void _wesRegressionTests() {
       expect(targets, contains('reply-14'));
       expect(targets, isNot(contains('reply-11')));
       expect(
-        find.descendant(
-          of: card,
-          matching: find.text('View full conversation'),
-        ),
+        find.descendant(of: card, matching: find.text('See all messages')),
         findsNothing,
       );
       final full = find.descendant(
@@ -349,7 +370,7 @@ void _wesRegressionTests() {
     addTearDown(inbox.dispose);
     final relay = _ReactionRelay(serveThreadWindow: true);
     await _openHome(tester, liveInbox: inbox, relay: relay);
-    await tester.tap(find.text('1 thread reply'));
+    await _scrollToCard(tester, 'Thread replies');
     await tester.pumpAndSettle();
     expect(find.text('3 more replies'), findsOneWidget);
     final refresh = Completer<int>();
@@ -554,7 +575,7 @@ void _wesRegressionTests() {
     (tester) async {
       final pane = ConversationPaneController();
       await _openHome(tester, pane: pane);
-      await tester.tap(find.text('1 thread reply'));
+      await _scrollToCard(tester, 'Thread replies');
       await tester.pumpAndSettle();
       final id = CustomSemanticsAction.getIdentifier(
         const CustomSemanticsAction(label: 'Message actions'),

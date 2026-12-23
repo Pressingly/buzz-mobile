@@ -4,6 +4,7 @@ import 'package:buzz/features/pairing/pairing_provider.dart';
 import 'package:buzz/features/settings/settings_page.dart';
 import 'package:buzz/shared/auth/auth.dart';
 import 'package:buzz/shared/hosted/builderlab_build.dart';
+import 'package:buzz/shared/hosted/organization_environment.dart';
 import 'package:buzz/shared/identity_transfer/nsec_transfer.dart';
 import 'package:buzz/shared/security/sensitive_action_authorizer.dart';
 import 'package:buzz/shared/relay/relay.dart';
@@ -21,6 +22,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/widget_helpers.dart';
 
 void main() {
+  testWidgets('Builderlab hides npub but keeps the identity actions', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    _usePhoneViewport(tester);
+    await tester.pumpWidget(
+      WidgetHelpers.testable(
+        overrides: [
+          relayConfigProvider.overrideWith(_ManagedRelay.new),
+          authProvider.overrideWith(_AuthNotifier.new),
+          savedPrefsProvider.overrideWithValue(prefs),
+        ],
+        child: SettingsPage(
+          profileHeader: const SizedBox.shrink(),
+          identityRecoveryPageBuilder: (_) => const SizedBox.shrink(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Identity'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy public key (npub)'), findsNothing);
+    expect(find.text('Export private key'), findsOneWidget);
+    expect(find.text('Send identity to desktop'), findsOneWidget);
+  }, skip: BuilderlabBuild.relayDomains.isEmpty);
+
   testWidgets('shows a compact copyable identity row', (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform_views,
@@ -82,6 +110,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('Identity').first);
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Copy public key (npub)'));
     await tester.pumpAndSettle();
 
@@ -92,22 +122,6 @@ void main() {
     // identity row, hardcoded so the codec itself stays under test.
     const expectedNpub =
         'npub1fu64hh9hes90w2808n8tjc2ajp5yhddjef0ctx4s7zmsgp6cwx4qgy4eg9';
-    final statusCard = find.byKey(const ValueKey('status-identity-options'));
-    expect(
-      find.descendant(of: statusCard, matching: find.text('Set status')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: statusCard,
-        matching: find.text('Copy public key (npub)'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      tester.getTopLeft(find.text('Copy public key (npub)')).dy,
-      lessThan(tester.getTopLeft(find.text('Display name')).dy),
-    );
     expect(find.text('Connection'), findsNothing);
     final sendCard = find.ancestor(
       of: find.text('Send identity to desktop'),
@@ -118,7 +132,7 @@ void main() {
         of: sendCard,
         matching: find.text('Copy public key (npub)'),
       ),
-      findsNothing,
+      findsOneWidget,
     );
     expect(find.text('Connected to'), findsNothing);
     expect(find.text('https://relay.test'), findsNothing);
@@ -171,6 +185,8 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.tap(find.text('Identity').first);
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Copy public key (npub)'));
     await tester.pumpAndSettle();
 
@@ -214,6 +230,8 @@ void main() {
     );
     await tester.pump();
 
+    await tester.tap(find.text('Identity').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Send identity to desktop'));
     await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -253,6 +271,8 @@ void main() {
     await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
 
+    await tester.tap(find.text('Identity').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Send identity to desktop'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 5));
@@ -289,6 +309,8 @@ void main() {
     );
     await tester.pump();
 
+    await tester.tap(find.text('Identity').first);
+    await tester.pumpAndSettle();
     final settingsContext = tester.element(
       find.text('Send identity to desktop'),
     );
@@ -333,6 +355,8 @@ void main() {
     await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
 
+    await tester.tap(find.text('Identity').first);
+    await tester.pumpAndSettle();
     final settingsContext = tester.element(
       find.text('Send identity to desktop'),
     );
@@ -376,6 +400,8 @@ void main() {
     );
     await tester.pump();
 
+    await tester.tap(find.text('Identity').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Send identity to desktop'));
     await tester.pumpAndSettle();
 
@@ -392,7 +418,10 @@ void main() {
       final authorizer = _CountingAuthorizer();
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
-      Future<void> openSettings({required bool wide}) async {
+      Future<void> openSettings({
+        required bool wide,
+        RelayConfigNotifier Function() relay = _RelayConfigNotifier.new,
+      }) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = wide
             ? const Size(1000, 800)
@@ -403,7 +432,7 @@ void main() {
         await tester.pumpWidget(
           WidgetHelpers.testable(
             overrides: [
-              relayConfigProvider.overrideWith(_RelayConfigNotifier.new),
+              relayConfigProvider.overrideWith(relay),
               authProvider.overrideWith(_AuthNotifier.new),
               sensitiveActionAuthorizerProvider.overrideWithValue(authorizer),
               savedPrefsProvider.overrideWithValue(prefs),
@@ -443,6 +472,8 @@ void main() {
 
       // Phone: the public key stays copyable, but neither export row shows.
       await openSettings(wide: false);
+      await tester.tap(find.text('Identity'));
+      await tester.pumpAndSettle();
       expect(find.text('Copy public key (npub)'), findsOneWidget);
       expect(find.text('Export private key'), findsNothing);
       expect(find.text('Send identity to desktop'), findsNothing);
@@ -455,16 +486,21 @@ void main() {
       expect(authorizer.calls, 0);
       expect(shared, 0);
 
-      // Wide: no Connection category leading to an empty page.
-      await openSettings(wide: true);
-      expect(find.text('Set status'), findsOneWidget);
-      expect(find.text('Connection'), findsNothing);
+      // On the organization's relay there is no public key row either, so no
+      // Identity category leads to an empty page.
+      if (OrganizationEnvironment.enabled) {
+        for (final wide in [false, true]) {
+          await openSettings(wide: wide, relay: _ManagedRelay.new);
+          expect(find.text('Set status'), findsOneWidget);
+          expect(find.text('Identity'), findsNothing);
+        }
+      }
 
       // Unset, both rows and both paths are back.
       BuilderlabBuild.debugKeyExportOverride = null;
-      await openSettings(wide: true);
-      expect(find.text('Connection'), findsOneWidget);
       await openSettings(wide: false);
+      await tester.tap(find.text('Identity'));
+      await tester.pumpAndSettle();
       expect(find.text('Export private key'), findsOneWidget);
       expect(await exportFile(), isTrue);
       expect(shared, 1);
@@ -557,4 +593,12 @@ void _usePhoneViewport(WidgetTester tester) {
     tester.view.physicalSize = const Size(390, 1200);
     addTearDown(tester.view.reset);
   }
+}
+
+class _ManagedRelay extends RelayConfigNotifier {
+  @override
+  RelayConfig build() => RelayConfig(
+    baseUrl: 'https://${BuilderlabBuild.relayDomains.first}',
+    nsec: _RelayConfigNotifier.nsec,
+  );
 }

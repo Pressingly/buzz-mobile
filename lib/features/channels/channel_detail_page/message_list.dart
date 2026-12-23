@@ -324,10 +324,12 @@ class _MessageList extends HookConsumerWidget {
           : displayEntries.length - 1 - chronologicalIndex;
     }
 
-    double latestAlignment() {
+    double latestAlignment({double? inset}) {
       final viewportHeight = timelineViewportHeight.value;
       return viewportHeight > 0
-          ? (timelineBottomInset() / viewportHeight).clamp(0.0, 1.0).toDouble()
+          ? ((inset ?? timelineBottomInset()) / viewportHeight)
+                .clamp(0.0, 1.0)
+                .toDouble()
           : 0.0;
     }
 
@@ -450,12 +452,16 @@ class _MessageList extends HookConsumerWidget {
       markTargetPlaced();
     }
 
+    bool mayFollowLatest() => followsLatest.value && !hasUserScrolled.value;
+
     final scrollToLatest = _useScrollToLatest(
       context,
       itemScrollController: itemScrollController,
       isAutoScrolling: isAutoScrolling,
       reversedIndexOf: reversedIndexOf,
       latestAlignment: latestAlignment,
+      timelineBottomInset: timelineBottomInset,
+      mayFollowLatest: mayFollowLatest,
       onStart: () {
         releaseInitialMessage();
         followsLatest.value = true;
@@ -535,20 +541,14 @@ class _MessageList extends HookConsumerWidget {
     }
 
     void realignLatestAfterLayoutChange() {
-      if (latestRealignmentQueued.value ||
-          isAutoScrolling.value ||
-          !followsLatest.value ||
-          hasUserScrolled.value) {
-        return;
-      }
+      bool canRealign() => !isAutoScrolling.value && mayFollowLatest();
+      if (latestRealignmentQueued.value || !canRealign()) return;
       latestRealignmentQueued.value = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         latestRealignmentQueued.value = false;
         if (!context.mounted ||
             !itemScrollController.isAttached ||
-            isAutoScrolling.value ||
-            !followsLatest.value ||
-            hasUserScrolled.value ||
+            !canRealign() ||
             latestIsAtBoundary()) {
           return;
         }
@@ -704,7 +704,6 @@ class _MessageList extends HookConsumerWidget {
           visible.addAll(group.map((entry) => entry.message));
         }
       }
-      final latest = entries.last.message;
       final atBottom =
           latestIsAtBoundary() &&
           itemPositionsListener.itemPositions.value.any(
@@ -712,27 +711,7 @@ class _MessageList extends HookConsumerWidget {
                 position.index == 0 && position.itemLeadingEdge >= bottomEdge,
           ) &&
           (relayHistoryReady || _showsAllUnread(ref, readState, visible));
-      // Displaying a row ends its device-local unread before it is read.
-      final endCatchUp = clearCovered(visible);
-      final marks = readingMarks(
-        readState: ref.read(readStateProvider),
-        channelId: channelId,
-        isDm: isDm,
-        currentPubkey: currentPubkey,
-        loaded: allMessages,
-        visible: visible,
-        bottom: atBottom ? latest : null,
-        flat: flat,
-        onCatchUp: endCatchUp,
-      );
-      final notifier = ref.read(readStateProvider.notifier);
-      // Reading to the bottom ends a manual "mark unread" on the channel.
-      if (atBottom && readState.isForcedUnread(channelId)) {
-        notifier.clearForcedUnread(channelId);
-      }
-      for (final mark in marks.entries) {
-        notifier.markContextRead(mark.key, mark.value, fromReadingDwell: true);
-      }
+      _readReached(ref, visible, atBottom, clearCovered);
     }
 
     final dwellInputs = useMemoized(
@@ -842,16 +821,14 @@ class _MessageList extends HookConsumerWidget {
         followsLatest.value = true;
         hasUserScrolled.value = false;
       }
-      if (!followsLatest.value || hasUserScrolled.value) {
-        hasUnseenLatestEntry.value = true;
-      }
+      if (!mayFollowLatest()) hasUnseenLatestEntry.value = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted) return;
         final awaitingTarget =
             pendingTarget?.placed == false &&
             initialThreadRootId == null &&
             localSendId == null;
-        if (followsLatest.value && !hasUserScrolled.value && !awaitingTarget) {
+        if (mayFollowLatest() && !awaitingTarget) {
           scrollToLatest(targetMessageId: localSendId, afterArrival: true);
           return;
         }

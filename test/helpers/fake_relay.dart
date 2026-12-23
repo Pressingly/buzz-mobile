@@ -56,7 +56,11 @@ class FakeRelay {
   /// The subscription ids clients closed, in order.
   final closes = <String>[];
   final unanswerable = <String>[];
-  final _rejections = <({bool Function(NostrEvent) match, String message})>[];
+  final _rejections =
+      <
+        ({bool Function(NostrEvent) match, String message, Future<void>? after})
+      >[];
+  final _requests = <bool Function(NostrEvent)>[];
   final _refusals =
       <({bool Function(Map<String, dynamic>) match, String message})>[];
   final _standingRefusals =
@@ -69,6 +73,7 @@ class FakeRelay {
   Completer<void>? _reqHold;
   Completer<void>? _authHold;
   Completer<void>? _queryHold;
+  bool Function(Map<String, dynamic>)? _holdMatching;
   final DateTime Function()? _now;
   final Duration Function()? _elapsed;
 
@@ -177,9 +182,22 @@ class FakeRelay {
   }
 
   /// The next published event that [match]es is answered `OK false` and is
-  /// neither stored nor fanned out.
-  void rejectNext(String message, {bool Function(NostrEvent)? match}) =>
-      _rejections.add((match: match ?? (_) => true, message: message));
+  /// neither stored nor fanned out. The answer waits for [after], as a relay
+  /// that is slow to refuse would.
+  void rejectNext(
+    String message, {
+    bool Function(NostrEvent)? match,
+    Future<void>? after,
+  }) => _rejections.add((
+    match: match ?? (_) => true,
+    message: message,
+    after: after,
+  ));
+
+  /// Published events that [match] are stored as requests, the way a relay
+  /// answers a membership change in a channel with a membership authority
+  /// (NIP-MA): `OK true "pending: ..."`.
+  void storeAsRequests(bool Function(NostrEvent) match) => _requests.add(match);
 
   /// Withholds OK for accepted events until the completer completes.
   Completer<void> holdOk() => _okHold = Completer<void>();
@@ -194,7 +212,10 @@ class FakeRelay {
   Completer<void> holdReq() => _reqHold = Completer<void>();
 
   /// Holds HTTP queries until the completer completes, as a slow relay would.
-  Completer<void> holdQuery() => _queryHold = Completer<void>();
+  Completer<void> holdQuery({bool Function(Map<String, dynamic>)? matching}) {
+    _holdMatching = matching;
+    return _queryHold = Completer<void>();
+  }
 
   /// Keeps the next connection unauthenticated until the completer completes.
   /// Like the relay, it answers a REQ sent before AUTH with CLOSED.
@@ -292,16 +313,22 @@ class FakeRelay {
     published.add(event);
     final index = _rejections.indexWhere((r) => r.match(event));
     if (index >= 0) {
-      final message = _rejections.removeAt(index).message;
-      scheduleMicrotask(() => socket._reply(['OK', event.id, false, message]));
+      final (:message, :after, match: _) = _rejections.removeAt(index);
+      scheduleMicrotask(() async {
+        await after;
+        socket._reply(['OK', event.id, false, message]);
+      });
       return;
     }
     stored.add(event);
     final okHold = _okHold?.future;
     final echoHold = _echoHold?.future;
+    final message = _requests.any((match) => match(event))
+        ? 'pending: stored for the membership authority'
+        : '';
     Future<void> ok() async {
       await okHold;
-      socket._reply(['OK', event.id, true, '']);
+      socket._reply(['OK', event.id, true, message]);
     }
 
     Future<void> echo() async {
@@ -417,7 +444,8 @@ class FakeRelay {
         .cast<Map<String, dynamic>>();
     queries.add(filters);
     final hold = _queryHold;
-    if (hold != null) {
+    if (hold != null &&
+        (_holdMatching == null || filters.any(_holdMatching!))) {
       await hold.future;
       if (identical(_queryHold, hold)) _queryHold = null;
     }
@@ -474,8 +502,7 @@ class FakeRelay {
   }
 
   /// The NIP-CW top-level channel window: one page of top-level rows plus its
-  /// kind:39006 bounds. Thread summaries and aux events are not synthesized
-  /// yet; a journey that needs them adds them here.
+  /// kind:39006 bounds, plus requested summaries and page deletions.
   List<NostrEvent>? _channelWindow(Map<String, dynamic> filter) {
     final channel = ((filter['#h'] as List).single as String).toLowerCase();
     final beforeId = filter['before_id'] as String?;
@@ -518,6 +545,19 @@ class FakeRelay {
     return [
       ...page,
       ...summaries,
+      if (filter['include_aux'] == true)
+        ...stored.where(
+          (event) =>
+              (event.kind == EventKind.deletion ||
+                  event.kind == EventKind.nip29DeleteEvent) &&
+              event.channelId?.toLowerCase() == channel &&
+              event.tags.any(
+                (tag) =>
+                    tag.length > 1 &&
+                    tag.first == 'e' &&
+                    pageIds.contains(tag[1]),
+              ),
+        ),
       NostrEvent(
         id: 'bounds-$channel-$cursor',
         pubkey: 'relay',
