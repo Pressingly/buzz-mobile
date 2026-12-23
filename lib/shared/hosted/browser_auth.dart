@@ -11,6 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../storage/secure_storage.dart';
 
+import 'builderlab_build.dart';
 import 'hosted_environment.dart';
 import 'organization_environment.dart';
 
@@ -354,8 +355,9 @@ class BrowserAuth {
       return _channel.invokeMethod<String>('start', {
         'url': uri.toString(),
         'callbackScheme': scheme,
-        if (kDebugMode &&
-            const bool.fromEnvironment('BUZZ_DEBUG_PRIVATE_LOGIN'))
+        if (BuilderlabBuild.privateSignIn ||
+            (kDebugMode &&
+                const bool.fromEnvironment('BUZZ_DEBUG_PRIVATE_LOGIN')))
           'ephemeral': 'true',
       });
     }

@@ -20,6 +20,7 @@ abstract final class BuilderlabBuild {
     List<String> relayDomains,
     bool remoteAgents,
     bool keyExport,
+    bool privateSignIn,
   })
   _config = parse(
     distribution: const String.fromEnvironment('BUZZ_DISTRIBUTION'),
@@ -27,6 +28,7 @@ abstract final class BuilderlabBuild {
     relays: const String.fromEnvironment('BUZZ_BUILDERLAB_RELAYS'),
     remoteAgents: const String.fromEnvironment('BUZZ_REMOTE_AGENTS'),
     keyExport: const String.fromEnvironment('BUZZ_KEY_EXPORT'),
+    privateSignIn: const String.fromEnvironment('BUZZ_PRIVATE_SIGN_IN'),
     retired: [
       if (const bool.hasEnvironment('BUZZ_AUTH_DOMAINS')) 'BUZZ_AUTH_DOMAINS',
       if (const bool.hasEnvironment('BUZZ_ORGANIZATION_URL'))
@@ -72,6 +74,17 @@ abstract final class BuilderlabBuild {
   @visibleForTesting
   static bool? debugKeyExportOverride;
 
+  /// `BUZZ_PRIVATE_SIGN_IN`: `true` opens sign-in in a private browser tab
+  /// that shares no session with the browser, so signing in always asks which
+  /// account to use. Unset or `false` reuses the browser's session. A browser
+  /// without private tabs still reuses its session.
+  static bool get privateSignIn =>
+      debugPrivateSignInOverride ?? _config.privateSignIn;
+
+  /// Replaces [privateSignIn] in tests; reset to null in tearDown.
+  @visibleForTesting
+  static bool? debugPrivateSignInOverride;
+
   /// Matches a configured domain and its subdomains, never a string suffix.
   static bool matchesHost(String host, List<String> domains) {
     final normalized = host.toLowerCase().replaceFirst(RegExp(r'\.+$'), '');
@@ -99,6 +112,7 @@ abstract final class BuilderlabBuild {
     List<String> relayDomains,
     bool remoteAgents,
     bool keyExport,
+    bool privateSignIn,
   })
   parse({
     required String distribution,
@@ -106,6 +120,7 @@ abstract final class BuilderlabBuild {
     required String relays,
     String remoteAgents = '',
     String keyExport = '',
+    String privateSignIn = '',
     List<String> retired = const [],
   }) {
     // A pipeline still passing the former settings would otherwise ship a
@@ -126,6 +141,11 @@ abstract final class BuilderlabBuild {
       'false' => false,
       _ => throw StateError('BUZZ_KEY_EXPORT must be true or false'),
     };
+    final private = switch (privateSignIn) {
+      '' || 'false' => false,
+      'true' => true,
+      _ => throw StateError('BUZZ_PRIVATE_SIGN_IN must be true or false'),
+    };
     final domains = _parseDomains(relays);
     if (distribution.isEmpty && url.isEmpty && domains.isEmpty) {
       return (
@@ -134,6 +154,7 @@ abstract final class BuilderlabBuild {
         relayDomains: const <String>[],
         remoteAgents: agents,
         keyExport: export,
+        privateSignIn: private,
       );
     }
     if (distribution.isEmpty || url.isEmpty || domains.isEmpty) {
@@ -177,6 +198,7 @@ abstract final class BuilderlabBuild {
       relayDomains: domains,
       remoteAgents: agents,
       keyExport: export,
+      privateSignIn: private,
     );
   }
 

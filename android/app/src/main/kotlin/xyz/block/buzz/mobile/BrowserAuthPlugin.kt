@@ -11,8 +11,8 @@ import io.flutter.plugin.common.MethodChannel
 internal class BrowserAuthPlugin(
     activity: Activity,
     messenger: BinaryMessenger,
-    private val launch: (Uri) -> Unit = { uri ->
-        CustomTabsIntent.Builder().build().launchUrl(activity, uri)
+    private val launch: (CustomTabsIntent, Uri) -> Unit = { tab, uri ->
+        tab.launchUrl(activity, uri)
     },
 ) {
     private val channel = MethodChannel(messenger, "buzz/browser_auth")
@@ -40,7 +40,14 @@ internal class BrowserAuthPlugin(
                         callbackScheme = scheme
                         departed = false
                         try {
-                            launch(url)
+                            // A browser without private tabs ignores this
+                            // and opens an ordinary one.
+                            val tab = CustomTabsIntent.Builder()
+                                .setEphemeralBrowsingEnabled(
+                                    call.argument<String>("ephemeral") == "true",
+                                )
+                                .build()
+                            launch(tab, url)
                         } catch (_: Exception) {
                             finishError("unavailable")
                         }

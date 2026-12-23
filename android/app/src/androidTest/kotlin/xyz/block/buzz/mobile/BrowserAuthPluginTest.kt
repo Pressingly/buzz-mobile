@@ -25,7 +25,11 @@ class BrowserAuthPluginTest {
     private fun runJourney() {
         val messenger = Messenger()
         var launches = 0
-        val plugin = BrowserAuthPlugin(Activity(), messenger) { launches++ }
+        val privateTabs = mutableListOf<Boolean>()
+        val plugin = BrowserAuthPlugin(Activity(), messenger) { tab, _ ->
+            launches++
+            privateTabs += tab.isEphemeralBrowsingEnabled
+        }
         val missingScheme = messenger.call("start", mapOf(
             "url" to "https://app.builderlab.xyz/api/goose/v1/auth/login?state=none",
         ))
@@ -75,6 +79,13 @@ class BrowserAuthPluginTest {
         plugin.onResume()
         assertEquals("cancelled", fourth.error)
         assertEquals(1, fourth.replies)
+        // A private sign-in shares no session with the browser; others do.
+        messenger.call("start", mapOf(
+            "url" to "https://id.example.org/api/goose/v1/auth/login?state=fifth",
+            "callbackScheme" to "com.example.app",
+            "ephemeral" to "true",
+        ))
+        assertEquals(listOf(false, false, false, false, true), privateTabs)
         plugin.dispose()
         assertNull(messenger.handler)
     }

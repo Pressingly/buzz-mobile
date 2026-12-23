@@ -248,6 +248,7 @@ class BuzzPushLeaseRevocationOutbox {
 
   Future<void> _storageTail = Future.value();
   Future<void>? _drain;
+  Completer<void> _accepted = Completer<void>();
   int _wakeGeneration = 0;
   void Function()? _cancelWake;
   bool _started = false;
@@ -332,6 +333,16 @@ class BuzzPushLeaseRevocationOutbox {
       ),
     );
     return true;
+  }
+
+  /// Completes once no removed community's lease is left to stop.
+  Future<void> whenEmpty() async {
+    while (!_disposed) {
+      // Taken before the read, so a stop accepted during it is not missed.
+      final accepted = _accepted.future;
+      if ((await _serialize(storage.loadAll)).isEmpty) return;
+      await accepted;
+    }
   }
 
   Future<void> start() async {
@@ -439,6 +450,8 @@ class BuzzPushLeaseRevocationOutbox {
               record.generation == attempted.generation + 1,
         );
         await storage.replaceAll(records);
+        _accepted.complete();
+        _accepted = Completer<void>();
       });
 
   void _scheduleNextWake() {
