@@ -45,10 +45,10 @@ any other value is a configuration error, reported on launch like the other
 settings. Local and desktop-managed agents are unaffected.
 
 `BUZZ_KEY_EXPORT=false` is for a sign-in server that holds its users' private
-keys. It removes the user's ways to export the key: Settings has no Connection
-section ("Export private key" and "Send identity to desktop"), and both export
-paths refuse to run. The public key stays copyable; importing a key and the
-encrypted backup to the build's own Builderlab are unchanged. Unset or `true` keeps export; any other value is a
+keys. It removes the user's ways to export the key: Settings has no "Export
+private key" or "Send identity to desktop", and both export paths refuse to
+run. Copying the public key, importing a key and the encrypted backup to the
+build's own Builderlab are unchanged. Unset or `true` keeps export; any other value is a
 configuration error, reported on launch like the other settings.
 
 `BUZZ_PRIVATE_SIGN_IN=true` opens sign-in in a private browser tab that shares

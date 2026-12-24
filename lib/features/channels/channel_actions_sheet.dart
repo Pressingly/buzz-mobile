@@ -1,6 +1,10 @@
+import 'package:buzz/shared/relay/buzz_v1/activity_api.dart' show ReadIntent;
+import 'package:buzz/shared/relay/buzz_v1/activity_provider.dart'
+    show BuzzV1ActivitySwitch, buzzV1ActivityProvider;
 import '../../shared/widgets/tabler_star_icon.dart';
 import '../../shared/widgets/adaptive_conversation_pane.dart';
 import '../../shared/widgets/native_conversation_menu.dart';
+import 'package:buzz/shared/widgets/buzz_toast.dart';
 import 'package:buzz/shared/widgets/feedback_snackbar.dart';
 
 import 'dart:async';
@@ -8,6 +12,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:duo_kit/duo_kit.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter/services.dart';
@@ -33,6 +38,7 @@ import '../../shared/widgets/frosted_app_bar.dart';
 import '../../shared/widgets/frosted_scaffold.dart';
 import '../../shared/widgets/ios_glass_navigation_button.dart';
 import '../../shared/widgets/modal_presentation.dart';
+import '../../shared/widgets/reduce_motion.dart';
 import '../../shared/widgets/duo_toolbar.dart';
 import '../profile/user_profile_sheet.dart';
 import 'channel_member_profile_actions.dart';
@@ -50,14 +56,12 @@ import 'channel_mutes/channel_mutes_provider.dart';
 import 'channel_sections/channel_sections_provider.dart';
 import 'channel_stars/channel_stars_provider.dart';
 import 'channels_provider.dart';
-import 'channels_page/messages_activity.dart';
 import 'manage_channel_sheet.dart';
 import 'members_sheet.dart';
-import 'unread_badge/observed_unread_event.dart';
+import 'membership_authority_store.dart';
 import '../../shared/profile/user_cache_provider.dart';
 import '../../shared/read_state/read_state_provider.dart';
-import '../activity/inbox_local_state_provider.dart';
-import '../../shared/read_state/read_state_time.dart';
+import '../../shared/read_state/channel_read.dart';
 import '../../shared/community/community_provider.dart';
 import '../../shared/relay/relay_author_provider.dart';
 import '../../shared/widgets/covered_route_keyboard_insets.dart';
@@ -203,12 +207,10 @@ void toggleChannelReadState(
   required bool isUnread,
 }) {
   if (isUnread) {
-    _markChannelReadNow(ref, channelId);
+    markChannelReadNow(ref, channelId);
     return;
   }
-  final marked = ref
-      .read(readStateProvider.notifier)
-      .markContextUnread(channelId, channelId: channelId);
+  final marked = _markChannelUnread(ref, channelId);
   if (!marked) {
     ScaffoldMessenger.maybeOf(context)?.showFeedbackSnackBar(
       const SnackBar(
@@ -219,54 +221,16 @@ void toggleChannelReadState(
   }
 }
 
-/// Marks [channelId] read through the newest message known at the moment of
-/// the call, its listed last message or a newer observed unread event, so a
-/// message that arrived while a menu was open is covered and
-/// one that arrives later stays unread. With no known message time it only
-/// releases forced-unread flags.
-void _markChannelReadNow(WidgetRef ref, String channelId) {
-  final channels = ref.read(channelsProvider.notifier);
-  var timestamp = dateTimeToUnixSeconds(
-    channels.channelById(channelId)?.lastMessageAt,
-  );
-  for (final event
-      in channels.observedUnreadEventsByChannel[channelId]?.values ??
-          const <ObservedUnreadEvent>[]) {
-    if (timestamp == null || event.createdAt > timestamp) {
-      timestamp = event.createdAt;
-    }
-  }
-  if (ref.exists(messagesActivityItemsProvider)) {
-    final ids = <String>{};
-    for (final row in ref.read(messagesActivityItemsProvider)) {
-      for (final event in row.groupItems) {
-        if (event.channelId != channelId ||
-            (event.kind != EventKind.streamMessage &&
-                event.kind != EventKind.streamMessageV2)) {
-          continue;
-        }
-        ids.add(event.id);
-        if (timestamp == null || event.createdAt > timestamp) {
-          timestamp = event.createdAt;
-        }
-      }
-    }
-    ref.read(inboxLocalStateProvider.notifier).clearUnread(ids);
-    ref.read(readStateProvider.notifier).clearCovered(displayed: ids);
-  }
-  // Time 0 never advances a read marker, so it only releases the flags.
-  ref
+bool _markChannelUnread(WidgetRef ref, String channelId) {
+  final marked = ref
       .read(readStateProvider.notifier)
-      .markContextRead(
-        channelId,
-        timestamp ?? 0,
-        clearForcedMessages: true,
-        explicit: true,
-      );
-  if (timestamp != null) {
-    ref.read(inboxLocalStateProvider.notifier).clearScope(channelId);
-    channels.clearObservedUnreadCoveredByRead(channelId, timestamp);
+      .markContextUnread(channelId, channelId: channelId);
+  if (marked && BuzzV1ActivitySwitch.enabled) {
+    ref.read(buzzV1ActivityProvider.notifier).recordMarks([
+      ReadIntent.markUnread(channelId),
+    ]);
   }
+  return marked;
 }
 
 /// Mobile action sheet for channel-level read, organization, and lifecycle
@@ -686,6 +650,9 @@ Future<void> _confirmAndRun(
   final ownerRoute = ModalRoute.of(sheetContext);
   final pageContext = Navigator.of(sheetContext, rootNavigator: true).context;
   final messenger = ScaffoldMessenger.maybeOf(sheetContext);
+  // A pending notice follows the action's round trip, after this sheet may be
+  // gone. The root overlay outlives it, and shows above every sheet.
+  final overlay = Overlay.of(sheetContext, rootOverlay: true);
   final confirmed = await showBuzzDialog<bool>(
     context: pageContext,
     builder: (dialogContext) => AlertDialog(
@@ -718,6 +685,12 @@ Future<void> _confirmAndRun(
     if (ownerNavigator.mounted && ownerRoute?.isCurrent == true) {
       ownerNavigator.pop(true);
     }
+  } on MembershipRequestPending catch (request) {
+    // Nothing changed yet: keep the conversation open. The sheet can still
+    // cover the page's snackbar, so say it above every route.
+    detachedResult?.complete(null);
+    if (!overlay.mounted) return;
+    showBuzzToastOn(overlay, request.message, kind: ToastKind.generic);
   } catch (error) {
     detachedResult?.complete(null);
     if (messenger == null || !messenger.mounted) return;
