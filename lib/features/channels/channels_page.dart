@@ -1,4 +1,5 @@
 import 'package:buzz/shared/theme/expressive.dart';
+import '../../shared/brand/app_name.dart';
 import '../../shared/widgets/use_scroll_to_top_on.dart';
 import '../../shared/widgets/swipe_read_action.dart';
 import '../../shared/widgets/leading_section.dart';

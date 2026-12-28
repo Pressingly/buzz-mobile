@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import '../../shared/brand/app_name.dart';
 import '../../shared/identity_transfer/native_community_entry.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:buzz/shared/theme/buzz_icons.dart';
@@ -121,7 +122,7 @@ class InviteJoinSheet extends ConsumerWidget {
             Text(
               isStarterSetupRecovery
                   ? 'Finish setting up'
-                  : 'Join this Buzz community?',
+                  : 'Join this $appName community?',
               style: context.textTheme.titleLarge,
             ),
             const SizedBox(height: Grid.xxs),

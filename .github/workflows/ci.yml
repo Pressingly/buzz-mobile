@@ -154,6 +154,7 @@ jobs:
           --dart-define=BUZZ_DISTRIBUTION=internal
           --dart-define=BUZZ_BUILDERLAB_URL=https://id.example.org
           --dart-define=BUZZ_BUILDERLAB_RELAYS=buzz.example.org
+          --dart-define=BUZZ_APP_NAME="Example Chat"
           $(cat scripts/internal-build-tests.txt)
       - name: Test public build
         if: matrix.lane == 'checks'
@@ -400,7 +401,8 @@ jobs:
           read -r -a files <<< "$SELECTED"
           internal=(--dart-define=BUZZ_DISTRIBUTION=internal
             --dart-define=BUZZ_BUILDERLAB_URL=https://id.example.org
-            --dart-define=BUZZ_BUILDERLAB_RELAYS=buzz.example.org)
+            --dart-define=BUZZ_BUILDERLAB_RELAYS=buzz.example.org
+            --dart-define=BUZZ_APP_NAME="Example Chat")
           public=(--dart-define=BUZZ_DISTRIBUTION=public
             --dart-define=BUZZ_BUILDERLAB_URL=https://app.builderlab.xyz
             --dart-define=BUZZ_BUILDERLAB_RELAYS=communities.buzz.xyz)

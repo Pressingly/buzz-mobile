@@ -7,7 +7,7 @@ import Foundation
 
 struct NewChatControlIntent: AppIntent {
   static var title: LocalizedStringResource = "New chat"
-  static var description = IntentDescription("Opens Buzz to a new Solo chat.")
+  static var description = IntentDescription("Opens a new Solo chat.")
   static var openAppWhenRun = true
   static var isDiscoverable = false
 
@@ -20,7 +20,7 @@ struct NewChatControlIntent: AppIntent {
 
 struct MessageBestieControlIntent: AppIntent {
   static var title: LocalizedStringResource = "Message my Bestie"
-  static var description = IntentDescription("Opens Buzz to your DM with your Bestie.")
+  static var description = IntentDescription("Opens your DM with your Bestie.")
   static var openAppWhenRun = true
   static var isDiscoverable = false
 

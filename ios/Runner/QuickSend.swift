@@ -1,4 +1,5 @@
 import AppIntents
+import BuzzPushKit
 import Flutter
 import os.log
 
@@ -57,7 +58,7 @@ final class QuickSendBridge {
     stopped.forEach {
       $0.resume(
         returning: FlutterError(
-          code: "engine_stopped", message: "Buzz stopped before it could confirm that.",
+          code: "engine_stopped", message: "\(appDisplayName) stopped before it could confirm that.",
           details: nil))
     }
   }
@@ -85,11 +86,11 @@ final class QuickSendBridge {
     defer { sending = false }
     startEngine?()
     guard await waitUntilReady(deadline) else {
-      throw QuickSendError("Open Buzz, then try again.")
+      throw QuickSendError("Open \(appDisplayName), then try again.")
     }
     let bestie = try await call("bestie") as? [String: Any]
     guard let pubkey = bestie?["pubkey"] as? String, let scope = bestie?["scope"] as? String else {
-      throw QuickSendError("Buzz couldn't find your Bestie.")
+      throw QuickSendError("\(appDisplayName) couldn't find your Bestie.")
     }
     let start = ContinuousClock.now
     do {
@@ -103,7 +104,7 @@ final class QuickSendBridge {
 
   @MainActor
   private func call(_ method: String, arguments: Any? = nil) async throws -> Any? {
-    guard ready, let channel else { throw QuickSendError("Open Buzz, then try again.") }
+    guard ready, let channel else { throw QuickSendError("Open \(appDisplayName), then try again.") }
     let id = UUID()
     let reply: Any? = await withCheckedContinuation { continuation in
       calls[id] = continuation
@@ -112,10 +113,10 @@ final class QuickSendBridge {
       }
     }
     if let error = reply as? FlutterError {
-      throw QuickSendError(error.message ?? "Buzz couldn't send that.")
+      throw QuickSendError(error.message ?? "\(appDisplayName) couldn't send that.")
     }
     if reply as? NSObject === FlutterMethodNotImplemented {
-      throw QuickSendError("Buzz isn't ready to send yet.")
+      throw QuickSendError("\(appDisplayName) isn't ready to send yet.")
     }
     return reply
   }
@@ -129,7 +130,7 @@ struct QuickSendError: Error, CustomLocalizedStringResourceConvertible {
 
 struct MessageBestieIntent: AppIntent {
   static var title: LocalizedStringResource = "Message my Bestie"
-  static var description = IntentDescription("Sends a message in your DM with your Bestie without opening Buzz.")
+  static var description = IntentDescription("Sends a message in your DM with your Bestie without opening the app.")
   static var openAppWhenRun = false
 
   @Parameter(title: "Message", requestValueDialog: "What do you want to say?")

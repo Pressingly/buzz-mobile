@@ -107,6 +107,12 @@ callback_scheme="$(env_value BUZZ_AUTH_CALLBACK_SCHEME "$defines")"
 if [[ -n "$callback_scheme" && ! "$callback_scheme" =~ ^[a-z][a-z0-9+.-]*$ ]]; then
   fail "$dart_defines: BUZZ_AUTH_CALLBACK_SCHEME must be a lowercase URI scheme ([a-z][a-z0-9+.-]*), got: $callback_scheme"
 fi
+# The same characters build.gradle.kts accepts for BUZZ_ANDROID_APP_NAME.
+app_name="$(env_value BUZZ_APP_NAME "$defines")"
+app_name_pattern='^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,39}$'
+if [[ -n "$app_name" && ! "$app_name" =~ $app_name_pattern ]]; then
+  fail "$dart_defines: BUZZ_APP_NAME must be 1-40 letters, digits, spaces or ._()- and start with a letter or digit, got: $app_name"
+fi
 
 android_values=""
 if [[ -e "$android_env" ]]; then
@@ -132,12 +138,15 @@ if [[ "$platform" != android ]]; then
 fi
 
 # A changed app identity that keeps Buzz's sign-in callback scheme lets a
-# sign-in callback open the wrong app on a device that has both installed.
-if [[ -z "$callback_scheme" ]]; then
+# sign-in callback open the wrong app on a device that has both installed. One
+# that keeps Buzz's name would ship someone else's app calling itself Buzz.
+if [[ -z "$callback_scheme" || -z "$app_name" ]]; then
   if [[ -n "$(env_value BUZZ_ANDROID_APPLICATION_ID "$android_values")" ]] ||
     { [[ -e "$ios_overrides" ]] &&
       grep -Eq '^[[:space:]]*BUNDLE_IDENTIFIER([[:space:]]*\[[^]]*\])*[[:space:]]*=' "$ios_overrides"; }; then
-    fail "$dart_defines must set BUZZ_AUTH_CALLBACK_SCHEME when the config changes the app identifier"
+    [[ -n "$callback_scheme" ]] ||
+      fail "$dart_defines must set BUZZ_AUTH_CALLBACK_SCHEME when the config changes the app identifier"
+    fail "$dart_defines must set BUZZ_APP_NAME when the config changes the app identifier"
   fi
 fi
 

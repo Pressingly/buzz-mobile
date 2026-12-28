@@ -128,10 +128,10 @@ check "android.env is parsed, never executed" 0 "" "$config" android debug
 
 reset
 rm "$config/android.env" "$config/AppOverrides.xcconfig"
-without BUZZ_AUTH_CALLBACK_SCHEME "$config/dart-defines.env"
+without 'BUZZ_AUTH_CALLBACK_SCHEME\|BUZZ_APP_NAME' "$config/dart-defines.env"
 android_call appbundle release "$config/dart-defines.env" "" ""
 ios_call none build ipa --release "$(defines)"
-check "a config keeping Buzz's identity needs no callback scheme" 0 "" "$config"
+check "a config keeping Buzz's identity needs no callback scheme or name" 0 "" "$config"
 
 reset
 rm "$config/AppOverrides.xcconfig"
@@ -182,6 +182,19 @@ uppercase scheme|BUZZ_AUTH_CALLBACK_SCHEME=Com.Example.Chat|lowercase URI scheme
 trailing comment|BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat # app id|expected KEY=value
 spaces around =|BUZZ_AUTH_CALLBACK_SCHEME = com.example.chat|expected KEY=value
 set twice|BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat\nBUZZ_AUTH_CALLBACK_SCHEME=com.example.other|set more than once
+ROWS
+
+# App names Gradle would reject, or none for a changed identity.
+while IFS='|' read -r case line message; do
+  reset
+  without BUZZ_APP_NAME "$config/dart-defines.env"
+  printf '%s\n' "$line" >> "$config/dart-defines.env"
+  check "dart-defines.env: $case" 1 "$message" "$config" android
+done <<'ROWS'
+no app name||must set BUZZ_APP_NAME
+empty app name|BUZZ_APP_NAME=|must set BUZZ_APP_NAME
+app name with other characters|BUZZ_APP_NAME="Example & Chat"|BUZZ_APP_NAME must be
+app name over 40 characters|BUZZ_APP_NAME=Example-Chat-Example-Chat-Example-Chat-Ex|BUZZ_APP_NAME must be
 ROWS
 
 reset

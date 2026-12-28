@@ -10,6 +10,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:buzz/shared/theme/buzz_icons.dart';
 
+import '../../shared/brand/app_name.dart';
 import '../../shared/relay/app_lifecycle_provider.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/adaptive_conversation_pane.dart';
@@ -119,7 +120,7 @@ class VoiceNoteComposerRecorder extends HookConsumerWidget {
       } catch (_) {
         onStopFailed?.call();
         if (context.mounted) {
-          error.value = 'Buzz could not finish the voice note.';
+          error.value = '$appName could not finish the voice note.';
           isStopping.value = false;
         }
       }
@@ -155,7 +156,7 @@ class VoiceNoteComposerRecorder extends HookConsumerWidget {
         } catch (_) {
           if (active) {
             error.value =
-                'Buzz could not start recording. Check microphone access.';
+                '$appName could not start recording. Check microphone access.';
           }
         }
       }());

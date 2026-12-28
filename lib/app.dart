@@ -10,6 +10,7 @@ import 'dart:async';
 import 'hosted_app_gate.dart';
 import 'onboarding_app_entry.dart';
 import 'organization_app_entry.dart';
+import 'shared/brand/app_name.dart';
 import 'shared/share/signed_out_share_notice.dart';
 import 'shared/http/data_saver.dart';
 import 'shared/hosted/organization_environment.dart';
@@ -573,7 +574,7 @@ class App extends HookConsumerWidget {
     return MaterialApp(
       navigatorKey: _mobileRootNavigatorKey,
       navigatorObservers: [appRouteObserver, screenObserver],
-      title: 'Buzz',
+      title: appName,
       debugShowCheckedModeBanner: false,
       theme: lightTheme,
       darkTheme: darkTheme,
@@ -658,7 +659,10 @@ class _SplashScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Scaffold(
       body: Center(
-        child: BuzzLoadingIndicator(size: 56, semanticLabel: 'Starting Buzz'),
+        child: BuzzLoadingIndicator(
+          size: 56,
+          semanticLabel: 'Starting $appName',
+        ),
       ),
     );
   }

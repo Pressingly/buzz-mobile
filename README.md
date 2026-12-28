@@ -422,6 +422,11 @@ tracked files. With none of these set, builds keep the Buzz identity.
   spaces and `._()-`, starting with a letter or digit; the build fails
   otherwise. Worktree debug builds still append their suffix to the
   application ID and keep their `Buzz (<branch>)` label.
+- **Name in the app's text**: pass `--dart-define=BUZZ_APP_NAME="Example Chat"`
+  to every `flutter build` or `flutter run`, on both platforms. Text drawn by
+  Flutter uses it; native iOS text (permission prompts, Siri replies,
+  notifications) uses `APP_DISPLAY_NAME`. Use the same name in all three
+  settings.
 - **Sign-in callback**: pass
   `--dart-define=BUZZ_AUTH_CALLBACK_SCHEME=<scheme>` to every `flutter build`
   or `flutter run`, on both platforms. The scheme must be lowercase
@@ -435,9 +440,9 @@ tracked files. With none of these set, builds keep the Buzz identity.
 Set the callback scheme whenever you change the application ID. Otherwise
 your app registers the same sign-in scheme as Buzz, and on a device with both
 apps installed a sign-in callback can open the wrong app. The `buzz://`
-deep-link scheme stays shared with Buzz, and some text the user sees still says
-Buzz: the iOS bundle name (`CFBundleName`) and permission prompts in
-`ios/Runner/Info.plist`.
+deep-link scheme stays shared with Buzz. Text about Builderlab accounts and
+text that only a public build shows still says Buzz or Builderlab, as does the
+artwork.
 
 ```xcconfig
 // ios/Flutter/AppOverrides.xcconfig
@@ -449,8 +454,10 @@ BUZZ_DEVELOPMENT_TEAM = ABCDE12345
 ```bash
 BUZZ_ANDROID_APPLICATION_ID=com.example.chat \
 BUZZ_ANDROID_APP_NAME="Example Chat" \
-flutter build appbundle --dart-define=BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat
-flutter build ipa --dart-define=BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat
+flutter build appbundle --dart-define=BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat \
+  --dart-define=BUZZ_APP_NAME="Example Chat"
+flutter build ipa --dart-define=BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat \
+  --dart-define=BUZZ_APP_NAME="Example Chat"
 ```
 
 ## Distributor builds
@@ -466,8 +473,8 @@ with example values:
 
 - `dart-defines.env` (required): Flutter build settings, passed with
   `--dart-define-from-file`, such as the
-  [Builderlab settings](#builderlab-builds), `BUZZ_AUTH_CALLBACK_SCHEME` and
-  `BUZZ_PUSH_GATEWAY_URL`.
+  [Builderlab settings](#builderlab-builds), `BUZZ_APP_NAME`,
+  `BUZZ_AUTH_CALLBACK_SCHEME` and `BUZZ_PUSH_GATEWAY_URL`.
 - `android.env`: the settings Gradle reads from the environment
   (`BUZZ_ANDROID_APPLICATION_ID`, `BUZZ_ANDROID_APP_NAME`, `BUZZ_FIREBASE_*`
   and the [release signing](#android-release-signing) variables). Other keys
@@ -486,7 +493,7 @@ The build uses only these files. `BUZZ_*` variables from your shell, or from a
 `.env` file the Justfile loads, are cleared first. An iOS build stops if
 `ios/Flutter/AppOverrides.xcconfig` already holds your own settings; move it
 aside first. When the config changes the Android application ID or the iOS
-bundle identifier, `dart-defines.env` must set a valid
+bundle identifier, `dart-defines.env` must set `BUZZ_APP_NAME` and a valid
 `BUZZ_AUTH_CALLBACK_SCHEME`.
 
 ```bash

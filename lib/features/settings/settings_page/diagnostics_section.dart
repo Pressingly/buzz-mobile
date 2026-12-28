@@ -27,14 +27,14 @@ class _DiagnosticsSection extends ConsumerWidget {
         AppListRow(
           key: const Key('settings-test-crash'),
           title: 'Test crash',
-          subtitle: 'Crash Buzz in native code to check crash reports',
+          subtitle: 'Crash $appName in native code to check crash reports',
           titleColor: context.colors.error,
           onTap: () async {
             final confirmed = await showDestructiveConfirmation(
               context: context,
-              title: 'Crash Buzz?',
+              title: 'Crash $appName?',
               message:
-                  'Buzz closes at once. The crash report is sent the next '
+                  '$appName closes at once. The crash report is sent the next '
                   'time you open it.',
               confirmLabel: 'Crash',
             );

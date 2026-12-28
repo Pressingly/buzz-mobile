@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../shared/brand/app_name.dart';
 import '../../shared/community/community_provider.dart';
 import '../../shared/me/default_agent.dart';
 import '../../shared/relay/relay.dart';
@@ -59,7 +60,7 @@ class QuickSendHost extends HookConsumerWidget {
           debugPrint('Quick send failed: $failure');
           throw PlatformException(
             code: 'failed',
-            message: "Buzz couldn't send that. Open Buzz to try again.",
+            message: "$appName couldn't send that. Open $appName to try again.",
           );
         }
       });
@@ -82,7 +83,7 @@ Future<Map<String, String?>> _bestie(WidgetRef ref) async {
       .read(defaultAgentProvider.future)
       .timeout(const Duration(seconds: 10));
   if (bestie == null) {
-    throw const _QuickSendRefused('Choose a Bestie in Buzz first.');
+    throw const _QuickSendRefused('Choose a Bestie in $appName first.');
   }
   await _confirmedScope(ref, scope);
   return {'pubkey': bestie, 'scope': scope};
@@ -92,7 +93,9 @@ Future<Map<String, String?>> _bestie(WidgetRef ref) async {
 String _scope(WidgetRef ref) =>
     '${ref.read(relayConfigProvider).baseUrl} ${ref.read(myPubkeyProvider)}';
 
-const _switched = _QuickSendRefused('Buzz switched communities. Try again.');
+const _switched = _QuickSendRefused(
+  '$appName switched communities. Try again.',
+);
 
 /// Storage may already select a different community while the previous
 /// relay and Bestie are still cached. Allow a short same-account reload.
@@ -150,13 +153,13 @@ Future<void> _quickSend(
     if (!await _connected(ref)) {
       if (dm == null) {
         throw const _QuickSendRefused(
-          "Buzz couldn't reach your community, so your message wasn't saved.",
+          "$appName couldn't reach your community, so your message wasn't saved.",
         );
       }
       if (_scope(ref) != scope) throw _switched;
       _keepDraft(drafts, dm, content);
       throw const _QuickSendRefused(
-        "Buzz couldn't reach your community. Your message is a draft in "
+        "$appName couldn't reach your community. Your message is a draft in "
         'your Bestie DM.',
       );
     }
@@ -167,7 +170,7 @@ Future<void> _quickSend(
       } catch (failure) {
         debugPrint('Quick send lookup failed: $failure');
         throw const _QuickSendRefused(
-          "Buzz couldn't open your Bestie DM, so your message wasn't saved.",
+          "$appName couldn't open your Bestie DM, so your message wasn't saved.",
         );
       }
     }
@@ -196,9 +199,9 @@ Future<void> _quickSend(
         _keepDraft(drafts, dm, content);
         throw _QuickSendRefused(
           limited || failure is _QuickSendRefused
-              ? "Buzz couldn't send that yet. Your message is a draft in your "
+              ? "$appName couldn't send that yet. Your message is a draft in your "
                     'Bestie DM.'
-              : "Buzz isn't sure that sent. Check your Bestie DM before "
+              : "$appName isn't sure that sent. Check your Bestie DM before "
                     'trying again.',
         );
       }

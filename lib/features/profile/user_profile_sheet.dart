@@ -1,3 +1,4 @@
+import '../../shared/brand/app_name.dart';
 import '../../shared/widgets/agent_artwork_panel.dart';
 import 'profile_sheet_layout.dart';
 import 'dart:async';
@@ -366,7 +367,7 @@ class UserProfileSheet extends HookConsumerWidget {
       if (pk == null) {
         showBuzzToast(
           context,
-          'No verified Buzz account found for this person',
+          'No verified $appName account found for this person',
         );
         return;
       }
