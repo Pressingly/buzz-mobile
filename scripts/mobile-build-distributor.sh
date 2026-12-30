@@ -9,6 +9,8 @@
 #   android.env             optional; settings Gradle reads from the environment
 #   AppOverrides.xcconfig   optional; installed as ios/Flutter/AppOverrides.xcconfig
 #                           while the iOS build runs
+#   brand/                  optional; files that replace this checkout's own at
+#                           the same paths while the build runs
 #
 # The build sees only these settings: BUZZ_* variables inherited from the
 # shell (or from .env through the Justfile) are cleared first.
@@ -150,11 +152,136 @@ if [[ -z "$callback_scheme" || -z "$app_name" ]]; then
   fi
 fi
 
-remove_installed_overrides=false
-cleanup() {
-  if [[ "$remove_installed_overrides" == true ]]; then
-    rm -f "$installed_overrides"
+# brand/ mirrors this repository: each file in it replaces the tracked file at
+# the same path during the build. While files are replaced, $swap_dir inside the
+# git directory holds a copy of each original and each replacement, so putting
+# them back needs neither the config nor the git index, which may change
+# meanwhile. A $swap_dir that outlives its build is how the next one knows to
+# clean up.
+brand_dir="$config_dir/brand"
+brand_base="$brand_dir/base.txt"
+brand_files=()
+git_dir="$(git -C "$repo_root" rev-parse --absolute-git-dir 2> /dev/null || true)"
+swap_dir="$git_dir/distributor-brand"
+
+# Prints the blob ID of PATH when it is a tracked regular file, or nothing. The
+# path is compared because git also lists what a directory of that name holds.
+tracked_blob() {
+  local entries mode blob stage path
+  entries="$(git -C "$repo_root" -c core.quotePath=false ls-files --stage -- ":(literal)$1")" || return 1
+  while read -r mode blob stage path; do
+    [[ "$path" != "$1" || "$mode" != 100* || "$stage" != 0 ]] || printf '%s' "$blob"
+  done <<< "${entries//$'\t'/ }"
+}
+
+# Prints the blob ID FILE would have at PATH. Read from the content, because
+# git status can be told to overlook changes (git update-index
+# --assume-unchanged).
+content_blob() { git -C "$repo_root" hash-object --path="$1" -- "$2"; }
+
+# Prints the blob ID base.txt records for PATH, or nothing.
+recorded_blob() {
+  local blob path
+  [[ -e "$brand_base" ]] || return 0
+  while read -r blob path || [[ -n "$blob" ]]; do
+    [[ "$path" != "$1" ]] || printf '%s' "$blob"
+  done < "$brand_base"
+}
+
+# Puts COPY in place of PATH in one step, so an interruption cannot leave half a
+# file there. It gets a new modification time, so incremental builds notice.
+install_file() {
+  local target="$repo_root/$2"
+  cp -p "$swap_dir/original/$2" "$target.distributor-brand" &&
+    cat "$1" > "$target.distributor-brand" &&
+    mv -f "$target.distributor-brand" "$target"
+}
+
+# Puts every original back. The files and the git index must then be exactly as
+# they were before the build; otherwise it returns 1 and keeps $swap_dir, which
+# holds the originals and stops the next build.
+restore_originals() {
+  local path target original original_blob result=0
+  # No list yet means that nothing was replaced yet.
+  if [[ -e "$swap_dir/paths" ]]; then
+    while IFS= read -r path; do
+      target="$repo_root/$path"
+      original="$swap_dir/original/$path"
+      rm -f "$target.distributor-brand" || result=1
+      if cmp -s "$swap_dir/brand/$path" "$target"; then
+        install_file "$original" "$path" || {
+          echo "Error: could not restore $path; it still holds the config's version. The original is $original" >&2
+          result=1
+        }
+      elif ! cmp -s "$original" "$target"; then
+        echo "Error: $path was edited while it held the config's version, which may be private. Keep what you need elsewhere, then put the original back: cp '$original' '$target'" >&2
+        result=1
+      fi
+      original_blob="$(content_blob "$path" "$original")"
+      if [[ -z "$original_blob" || "$(tracked_blob "$path")" != "$original_blob" ]]; then
+        echo "Error: git no longer has $path as it was before the build. If the config's version was staged or committed, take it out before pushing, for example: git restore --staged -- '$path'" >&2
+        result=1
+      fi
+    done < "$swap_dir/paths" || result=1
   fi
+  [[ "$result" != 0 ]] || rm -rf "$swap_dir" || result=1
+  return "$result"
+}
+
+if [[ -n "$git_dir" && -d "$swap_dir" ]]; then
+  other_build="$(cat "$swap_dir/pid" 2> /dev/null || true)"
+  if [[ -n "$other_build" ]] && kill -0 "$other_build" 2> /dev/null; then
+    fail "another distributor build (process $other_build) is using this checkout; wait for it to end. If that is not a build, delete $swap_dir/pid"
+  fi
+  restore_originals || fail "an earlier build could not put everything back; fix the above and build again, or delete $swap_dir if every file is as you want it"
+fi
+
+if [[ -d "$brand_dir" ]]; then
+  [[ -n "$git_dir" ]] || fail "replacing files with $brand_dir needs a git checkout"
+  # Listed first, so that an unreadable directory stops the build.
+  brand_list="$(cd "$brand_dir" && find . ! -type d | LC_ALL=C sort)" ||
+    fail "could not read $brand_dir"
+  while IFS= read -r path; do
+    path="${path#./}"
+    case "$path" in '' | base.txt | .DS_Store | */.DS_Store) continue ;; esac
+    [[ -f "$brand_dir/$path" && ! -L "$brand_dir/$path" ]] ||
+      fail "brand/$path is not a regular file"
+    blob="$(tracked_blob "$path")"
+    [[ -n "$blob" ]] ||
+      fail "brand/$path replaces nothing: this checkout has no such file (renamed or removed?)"
+    if [[ ! -f "$repo_root/$path" || -L "$repo_root/$path" ]] ||
+      [[ "$(content_blob "$path" "$repo_root/$path")" != "$blob" ]]; then
+      fail "$path has local changes and the config replaces it; commit them, or discard them with: git checkout -- '$path'"
+    fi
+    # Upstream may redraw an image at any time and the replacement still fits.
+    # Other files must be updated by hand when the file they replace changes.
+    case "$path" in
+      *.png | *.jpg | *.jpeg | *.gif | *.webp | *.svg) ;;
+      *)
+        recorded="$(recorded_blob "$path")"
+        [[ -n "$recorded" ]] ||
+          fail "brand/base.txt must record which version brand/$path is based on; if it is the current one, add: $blob $path"
+        [[ "$recorded" == "$blob" ]] ||
+          fail "$path has changed since brand/$path was written. See what changed with: git diff $recorded $blob; then update brand/$path and record in brand/base.txt: $blob $path"
+        ;;
+    esac
+    [[ "$(content_blob "$path" "$brand_dir/$path")" == "$blob" ]] || brand_files+=("$path")
+  done <<< "$brand_list" || fail "could not go through the files in $brand_dir"
+fi
+
+remove_installed_overrides=false
+swapping=false
+cleanup() {
+  local status=$?
+  # A second Ctrl-C must not leave the files half restored.
+  trap '' HUP INT TERM
+  if [[ "$remove_installed_overrides" == true ]]; then
+    rm -f "$installed_overrides" || status=1
+  fi
+  if [[ "$swapping" == true ]]; then
+    restore_originals || status=1
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
 
@@ -190,5 +317,27 @@ build_ios() {
   )
 }
 
+if [[ ${#brand_files[@]} -gt 0 ]]; then
+  mkdir "$swap_dir" || fail "another distributor build just started in this checkout"
+  swapping=true
+  echo "$$" > "$swap_dir/pid"
+  for path in "${brand_files[@]}"; do
+    mkdir -p "$(dirname "$swap_dir/original/$path")" "$(dirname "$swap_dir/brand/$path")"
+    cp -p "$repo_root/$path" "$swap_dir/original/$path"
+    cp "$brand_dir/$path" "$swap_dir/brand/$path"
+  done
+  printf '%s\n' "${brand_files[@]}" > "$swap_dir/paths"
+  for path in "${brand_files[@]}"; do
+    # Checked again, in case it was edited since.
+    cmp -s "$swap_dir/original/$path" "$repo_root/$path" || fail "$path changed just now; build again"
+    install_file "$swap_dir/brand/$path" "$path"
+  done
+fi
+
 [[ "$platform" == ios ]] || build_android
 [[ "$platform" == android ]] || build_ios
+
+for path in ${brand_files[@]+"${brand_files[@]}"}; do
+  cmp -s "$swap_dir/brand/$path" "$repo_root/$path" ||
+    fail "$path changed during the build, so the app may carry the wrong file; do not ship it, build again"
+done
