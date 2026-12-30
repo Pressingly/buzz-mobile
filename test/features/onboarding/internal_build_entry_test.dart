@@ -6,6 +6,7 @@ import 'package:buzz/features/pairing/pairing_provider.dart';
 import 'package:buzz/features/settings/settings_page.dart';
 import 'package:buzz/onboarding_app_entry.dart';
 import 'package:buzz/shared/auth/auth.dart';
+import 'package:buzz/shared/brand/app_name.dart';
 import 'package:buzz/shared/diagnostics/diagnostic_reporter.dart';
 import 'package:buzz/shared/hosted/account_identity_store.dart';
 import 'package:buzz/shared/hosted/browser_auth.dart';
@@ -37,6 +38,7 @@ import '../../helpers/test_assertion.dart';
 /// `--dart-define=BUZZ_DISTRIBUTION=internal`
 /// `--dart-define=BUZZ_BUILDERLAB_URL=https://id.example.org`
 /// `--dart-define=BUZZ_BUILDERLAB_RELAYS=buzz.example.org`
+/// `--dart-define=BUZZ_APP_NAME="Example Chat"`
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final skip = !OrganizationEnvironment.enabled;
@@ -155,6 +157,10 @@ void main() {
       });
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      expect(
+        find.textContaining('sign in again to use $appName on this device'),
+        findsOneWidget,
+      );
       await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
       await harness.settle();
       expect(await harness.saved(), isEmpty);

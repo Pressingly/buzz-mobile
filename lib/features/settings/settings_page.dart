@@ -1,3 +1,4 @@
+import '../../shared/brand/app_name.dart';
 import '../../shared/widgets/mobile_tab_footer_backdrop.dart'
     show expressiveToolbar;
 import '../../shared/widgets/buzz_switch.dart';

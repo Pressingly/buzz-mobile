@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../../shared/brand/app_name.dart';
 import 'observer_models.dart';
 
 const _buzzReadTools = <String>{
@@ -234,7 +235,7 @@ _parsePromptText(String text) {
     userText: eventContent,
     userTitle: eventKind != null && eventKind.isNotEmpty
         ? _titleCase(eventKind)
-        : 'Buzz event',
+        : '$appName event',
   );
 }
 

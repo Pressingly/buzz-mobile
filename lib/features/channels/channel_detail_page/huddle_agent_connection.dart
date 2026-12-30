@@ -54,7 +54,7 @@ Future<void> _openMobileHuddle({
             context: context,
             title: 'Invite your agent?',
             message:
-                'Your Codex agent is not invited to this Huddle. Invite it to hear this call? Keep Buzz open on the desktop running this agent.',
+                'Your Codex agent is not invited to this Huddle. Invite it to hear this call? Keep the desktop app open on the computer running this agent.',
             confirmLabel: 'Invite and join',
           );
           if (!confirmed || !context.mounted) return;
@@ -153,7 +153,7 @@ class _HuddleAgentConnectionNotice extends ConsumerWidget {
         children: [
           Text(
             expired
-                ? 'Your agent has not connected. Open Buzz on its desktop and check that the agent is running, then start a new Huddle.'
+                ? 'Your agent has not connected. Open the desktop app on its computer and check that the agent is running, then start a new Huddle.'
                 : 'Connecting to your agent…',
             textAlign: TextAlign.center,
           ),

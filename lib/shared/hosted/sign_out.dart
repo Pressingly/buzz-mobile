@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../brand/app_name.dart';
 import '../community/community.dart';
 import '../community/community_provider.dart';
 import '../outbox/text_outbox_store.dart';
@@ -31,7 +32,7 @@ Future<void> confirmSignOut(BuildContext context, WidgetRef ref) async {
       context: context,
       title: 'Sign out?',
       message:
-          'You’ll need to sign in again to use Buzz on this device. '
+          'You’ll need to sign in again to use $appName on this device. '
           'Your identities stay saved on this device.'
           '${warn ? ' Any saved unsent messages will be discarded.' : ''}',
       confirmLabel: 'Sign out',

@@ -111,7 +111,8 @@ class _NotificationsSection extends HookConsumerWidget {
           AppListRow(
             key: const ValueKey('push-setup-retry'),
             title: 'Notification setup failed',
-            subtitle: 'You can keep using Buzz. Tap to retry notifications.',
+            subtitle:
+                'You can keep using $appName. Tap to retry notifications.',
             onTap: () => retryBuzzPushSetup(ref),
           ),
         if (unavailable)
@@ -119,7 +120,7 @@ class _NotificationsSection extends HookConsumerWidget {
             key: ValueKey('push-unavailable'),
             title: 'Push is unavailable on this phone',
             subtitle:
-                'You can keep using Buzz. New messages appear when you '
+                'You can keep using $appName. New messages appear when you '
                 'open the app.',
           )
         else if (!expressiveToolbar)

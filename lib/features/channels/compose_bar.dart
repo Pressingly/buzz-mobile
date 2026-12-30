@@ -1,3 +1,4 @@
+import '../../shared/brand/app_name.dart';
 import 'message_mention_pill.dart';
 import '../../shared/widgets/composer_geometry.dart';
 import 'composer_transcription.dart';

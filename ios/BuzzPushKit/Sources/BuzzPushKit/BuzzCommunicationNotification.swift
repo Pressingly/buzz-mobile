@@ -117,7 +117,7 @@ public struct BuzzCommunicationNotificationDescriptor: Equatable, Sendable {
           INSpeakableString(spokenPhrase: $0)
         },
         conversationIdentifier: descriptor.conversationIdentifier,
-        serviceName: "Buzz",
+        serviceName: appDisplayName,
         sender: sender,
         attachments: nil
       )
