@@ -313,9 +313,9 @@ final class NotificationService: UNNotificationServiceExtension {
     let fallback =
       (content.mutableCopy() as? UNMutableNotificationContent)
       ?? UNMutableNotificationContent()
-    fallback.title = "Buzz"
+    fallback.title = appDisplayName
     fallback.subtitle = ""
-    fallback.body = "Open Buzz to view this message."
+    fallback.body = "Open \(appDisplayName) to view this message."
     fallback.threadIdentifier = ""
     fallback.categoryIdentifier = ""
     var userInfo = fallback.userInfo

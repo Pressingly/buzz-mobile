@@ -422,6 +422,11 @@ tracked files. With none of these set, builds keep the Buzz identity.
   spaces and `._()-`, starting with a letter or digit; the build fails
   otherwise. Worktree debug builds still append their suffix to the
   application ID and keep their `Buzz (<branch>)` label.
+- **Name in the app's text**: pass `--dart-define=BUZZ_APP_NAME="Example Chat"`
+  to every `flutter build` or `flutter run`, on both platforms. Text drawn by
+  Flutter uses it; native iOS text (permission prompts, Siri replies,
+  notifications) uses `APP_DISPLAY_NAME`. Use the same name in all three
+  settings.
 - **Sign-in callback**: pass
   `--dart-define=BUZZ_AUTH_CALLBACK_SCHEME=<scheme>` to every `flutter build`
   or `flutter run`, on both platforms. The scheme must be lowercase
@@ -435,9 +440,9 @@ tracked files. With none of these set, builds keep the Buzz identity.
 Set the callback scheme whenever you change the application ID. Otherwise
 your app registers the same sign-in scheme as Buzz, and on a device with both
 apps installed a sign-in callback can open the wrong app. The `buzz://`
-deep-link scheme stays shared with Buzz, and some text the user sees still says
-Buzz: the iOS bundle name (`CFBundleName`) and permission prompts in
-`ios/Runner/Info.plist`.
+deep-link scheme stays shared with Buzz. Text about Builderlab accounts and
+text that only a public build shows still says Buzz or Builderlab. To change the
+artwork, see [Replacing artwork](#replacing-artwork).
 
 ```xcconfig
 // ios/Flutter/AppOverrides.xcconfig
@@ -449,8 +454,10 @@ BUZZ_DEVELOPMENT_TEAM = ABCDE12345
 ```bash
 BUZZ_ANDROID_APPLICATION_ID=com.example.chat \
 BUZZ_ANDROID_APP_NAME="Example Chat" \
-flutter build appbundle --dart-define=BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat
-flutter build ipa --dart-define=BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat
+flutter build appbundle --dart-define=BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat \
+  --dart-define=BUZZ_APP_NAME="Example Chat"
+flutter build ipa --dart-define=BUZZ_AUTH_CALLBACK_SCHEME=com.example.chat \
+  --dart-define=BUZZ_APP_NAME="Example Chat"
 ```
 
 ## Distributor builds
@@ -461,13 +468,14 @@ out of this repository: in a private repository checked out next to this one,
 or in the git-ignored `distributor/` directory here. The command refuses a
 directory inside the checkout that git does not ignore.
 
-The directory holds up to three files; `distributor.example/` has one of each
-with example values:
+The directory holds up to three settings files, and optionally `brand/` with
+[replacement artwork](#replacing-artwork). `distributor.example/` has one of
+each settings file with example values:
 
 - `dart-defines.env` (required): Flutter build settings, passed with
   `--dart-define-from-file`, such as the
-  [Builderlab settings](#builderlab-builds), `BUZZ_AUTH_CALLBACK_SCHEME` and
-  `BUZZ_PUSH_GATEWAY_URL`.
+  [Builderlab settings](#builderlab-builds), `BUZZ_APP_NAME`,
+  `BUZZ_AUTH_CALLBACK_SCHEME` and `BUZZ_PUSH_GATEWAY_URL`.
 - `android.env`: the settings Gradle reads from the environment
   (`BUZZ_ANDROID_APPLICATION_ID`, `BUZZ_ANDROID_APP_NAME`, `BUZZ_FIREBASE_*`
   and the [release signing](#android-release-signing) variables). Other keys
@@ -486,7 +494,7 @@ The build uses only these files. `BUZZ_*` variables from your shell, or from a
 `.env` file the Justfile loads, are cleared first. An iOS build stops if
 `ios/Flutter/AppOverrides.xcconfig` already holds your own settings; move it
 aside first. When the config changes the Android application ID or the iOS
-bundle identifier, `dart-defines.env` must set a valid
+bundle identifier, `dart-defines.env` must set `BUZZ_APP_NAME` and a valid
 `BUZZ_AUTH_CALLBACK_SCHEME`.
 
 ```bash
@@ -508,6 +516,41 @@ build makes an APK and an unsigned iOS app. Debug builds in a git worktree
 also take that worktree's debug identity (see
 [Worktree-aware debug identity](#worktree-aware-debug-identity)), so use
 release builds to check the distributor's identity.
+
+### Replacing artwork
+
+To ship its own icons and images, a distributor adds a `brand/` directory to
+its config. It mirrors this repository: `just mobile-build-distributor` puts
+each file in place of the tracked file at the same path while the build runs,
+then restores the original, also when the build fails or is interrupted.
+
+```
+example-buzz-config/
+├── dart-defines.env
+└── brand/
+    ├── base.txt
+    ├── assets/images/buzz-icon.png
+    ├── ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png
+    └── lib/shared/widgets/bee_loading_mark.dart
+```
+
+- Every file must replace a file this repository tracks. If one was renamed or
+  removed here, the build stops.
+- A drawing made in code (`.dart`, `.xml`) can be replaced too, but it stops
+  fitting when the file it replaces changes. Record the version each such file
+  is based on in `brand/base.txt`, one `<blob ID> <path>` per line, where
+  `git rev-parse HEAD:<path>` prints the ID. When that file changes here, the
+  build stops and prints the `git diff` command that shows what changed.
+  Images (`.png`, `.jpg`, `.gif`, `.webp`, `.svg`) need no entry.
+- Local changes to a file that would be replaced stop the build before
+  anything is touched.
+
+While the build runs, `git status` shows the replaced files as modified. Don't
+edit, stage or commit them, or switch branches, until it ends. The build fails
+and says what to do if a replaced file was edited or staged meanwhile, and a
+second branded build in the same checkout is refused. If a build is killed
+outright, the next distributor build restores what it left, whatever its
+config; to do it yourself, run `git checkout -- <path>`.
 
 ## Android release signing
 

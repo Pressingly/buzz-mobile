@@ -85,7 +85,7 @@ final class ShareSuggestions {
       content: nil,
       speakableGroupName: INSpeakableString(spokenPhrase: displayName),
       conversationIdentifier: conversationIdentifier,
-      serviceName: "Buzz",
+      serviceName: appDisplayName,
       sender: nil,
       attachments: nil
     )

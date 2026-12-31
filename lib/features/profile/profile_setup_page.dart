@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../shared/brand/app_name.dart';
 import '../../shared/hosted/hosted_flow.dart';
 import '../../shared/relay/relay.dart';
 import '../../shared/theme/theme.dart';

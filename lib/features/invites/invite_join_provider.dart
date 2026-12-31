@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:nostr/nostr.dart' as nostr;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../shared/brand/app_name.dart';
 import '../../shared/hosted/hosted_relay_auth.dart';
 import '../../shared/hosted/community_entry_requirements.dart';
 import '../../shared/auth/auth.dart';
@@ -514,7 +515,7 @@ String _friendlyInviteError(Object error) {
   }
   if (message.contains('invite_invalid')) return 'This invite is not valid.';
   if (message.contains('join_policy_required')) {
-    return 'Review this community’s join requirements in your browser, then return to Buzz.';
+    return 'Review this community’s join requirements in your browser, then return to $appName.';
   }
   final failure = transportFailure(error);
   if (failure == TransportFailure.insecure) {

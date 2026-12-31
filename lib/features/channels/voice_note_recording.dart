@@ -10,6 +10,7 @@ import 'package:just_audio/just_audio.dart' as audio;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+import '../../shared/brand/app_name.dart';
 import '../../shared/http/app_http_client.dart';
 import '../../shared/relay/media_image.dart';
 import '../../shared/widgets/app_route_observer.dart';
@@ -222,7 +223,7 @@ class DeviceVoiceNoteRecorder implements VoiceNoteRecorder {
     final recordedPath = await _recorder.stop() ?? _path;
     _nativeEnded = true;
     if (recordedPath == null || recordedPath.isEmpty) {
-      throw StateError('Buzz could not finish the voice note.');
+      throw StateError('$appName could not finish the voice note.');
     }
     final startedAt = _startedAt;
     final duration = startedAt == null

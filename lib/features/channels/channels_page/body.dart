@@ -1118,7 +1118,7 @@ class _ReadStateSyncNotice extends ConsumerWidget {
     if (!failed && !unsupported) return const SizedBox.shrink();
     final text = Text(
       unsupported
-          ? 'Unread status can’t sync with your other devices right now. Sign in again or restart Buzz to try again.'
+          ? 'Unread status can’t sync with your other devices right now. Sign in again or restart $appName to try again.'
           : online
           ? 'Unread status isn’t syncing with your other devices. Tap to retry.'
           // Reconnecting resyncs read state on its own.
